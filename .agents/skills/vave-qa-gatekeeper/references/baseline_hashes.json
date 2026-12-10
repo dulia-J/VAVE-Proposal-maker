@@ -1,0 +1,18 @@
+{
+  "RD_输入模版-v4.0.xlsx": "51dc12f0ebe14493617d9784076a1a61d541addf06dd414d3b68681011aa7c49",
+  "VE-V8-实操工作台-v4.1.xlsx": "9abab54cb1e58805a8ba50cfb466f2394908ede57e8aa59eb348da3db0e1c5de",
+  "VE-V8-实操工作台-v4.0.xlsx": "9eab56c3a7292c64e1c036f662856a16605486db37935544fd81808a9a231075",
+  "VAVE-组件成本标准计算工具-v4.0.xlsx": "9ed12e3a1afb14fa369eabb0de36a2feea2b20151dc1e25111454b4c28a14920",
+  "cost_calculator_v4.py": "aeda37175119e53ccb97cf88568f669b168dc3cc2e3116d3cb417cd80ba3e896",
+  "vave_v4_engine.py": "ee9a497c66e8f70410c55b79ad780f0eddbafbcaef7a867ef47b3492049a66fe",
+  "verify_v4_deliverables.py": "d6ea18619951ba8fb75f90d87d7ecb4a5f0ab5febc16c5f0583738802d17ea9d",
+  "SOPs/SOP-E1-成本检出与四段式估算标准.md": "8ea15848cb9abb4dc271b3dbe0543b47272666a886bbb88f3dbf790e3dd93397",
+  "SOPs/SOP-E2-三层功能分级FAST与5人评分标准.md": "ef03a9699f5c259c8ff9d78f66bf055408f1d85a1927e1c250763dfa4f3dde0a",
+  "SOPs/SOP-E3-方案五维评价FMEA与三账ROI门禁标准.md": "414f48e33051e31aaea597a52fb70a974e85449380f625b9a7b4b2e278fa6e4b",
+  "SOPs/SOP-E4-多专业客观打分标准与组件功能成本分配规范.md": "52ada63df10ccc8cb144472cdf2aef4eaf2bceee3e30615097eb5dd2854819c7",
+  "SOPs/SOP-I1-第一性原理降本创新流程.md": "820abd745057b74b2aa12983d12d2aee47642ce350c8a91fc4dd9014e56e7be5",
+  "SOPs/SOP-I2-TRIZ矛盾矩阵与裁剪实操流程.md": "2b2584f9aac2dde2d21d34e7f256d77971b56e8058a3c44381a35f2d2f43e5fb",
+  "SOPs/SOP-I3-竞品拆解与跨行业对标流程.md": "c1740a64a776bdd446398284b1823ec41faa7b54e3320cfa26a90a92afc5fc8b",
+  "SOPs/SOP-I4-DFMA四问与ECRS精简流程.md": "a3a0f3b1efdaaa89151e7642959c867781be23912fbdd64d01a3d1766c6c0662",
+  "SOPs/SOP-I5-材工切换与BOP平台化流程.md": "e44297be23bc78394fcfe7389728613a258c232ddc0e5af03fde775b54b687d8"
+}

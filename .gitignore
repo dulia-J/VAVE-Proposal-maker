@@ -1,0 +1,28 @@
+# Runtime outputs and audit trails
+outputs/
+
+# Python caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Office temporary lock files
+~$*.xlsx
+~$*.xls
+
+# Temporary, backup and log files
+*.tmp
+*.bak
+*.log
+
+# OS and IDE files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

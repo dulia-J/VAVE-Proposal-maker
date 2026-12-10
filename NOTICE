@@ -1,0 +1,8 @@
+VAVE-Proposal-maker
+Copyright 2026 dulia-J
+
+This product is licensed under the Apache License, Version 2.0.
+See the LICENSE file for details.
+
+The benchmark BOM data in tests/real_boms/ is derived from the public U.S. NHTSA
+report DOT HS 811 666 (see tests/real_boms/sources.md).
