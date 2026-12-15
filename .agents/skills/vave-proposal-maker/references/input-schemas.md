@@ -1,8 +1,8 @@
 # VAVE 全阶段输入 JSON Schema 契约规范 (`P2 ~ P5`)
 
-本规范定义 `vave-orchestrator` 与各阶段计算脚本严格执行的 JSON 输入契约，配合以下两条编排器指令使用，彻底消除手工拼装字段试错：
-- **生成合契约骨架**：`python .agents/skills/vave-orchestrator/scripts/pipeline_state.py scaffold --run-dir outputs/audit_trail/<run_id> --phase <P2|P3|P4|P5>`
-- **提交前 Schema 校验**：`python .agents/skills/vave-orchestrator/scripts/pipeline_state.py validate-input --phase <P2|P3|P4|P5> --input <path/to/input.json>`
+本规范定义 `vave-proposal-maker` 与各阶段计算脚本严格执行的 JSON 输入契约，配合以下两条编排器指令使用，彻底消除手工拼装字段试错：
+- **生成合契约骨架**：`python .agents/skills/vave-proposal-maker/scripts/pipeline_state.py scaffold --run-dir outputs/audit_trail/<run_id> --phase <P2|P3|P4|P5>`
+- **提交前 Schema 校验**：`python .agents/skills/vave-proposal-maker/scripts/pipeline_state.py validate-input --phase <P2|P3|P4|P5> --input <path/to/input.json>`
 
 ---
 

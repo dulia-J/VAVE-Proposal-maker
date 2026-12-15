@@ -1,5 +1,5 @@
 ---
-name: vave-orchestrator
+name: vave-proposal-maker
 description: >-
   Orchestrates the end-to-end automated VAVE workflow from RD input validation (P0)
   through cost baselining (P1), function/FAST analysis (P2), five-lens innovation (P3),
@@ -8,7 +8,7 @@ description: >-
   Use when running a full or partial VAVE analysis on an RD BOM workbook.
 ---
 
-# VAVE 全链路主控编排器 (`vave-orchestrator`)
+# VAVE Proposal Maker 全链路主控入口 (`vave-proposal-maker`)
 
 ## 核心铁律（不可逾越）
 1. **基准资产只读**：严禁修改 `RD_输入模版-v4.0.xlsx`、`SOPs/*.md` 及受 `.agents/skills/vave-qa-gatekeeper/references/baseline_hashes.json` 锁定的核心基准资产。
@@ -28,7 +28,7 @@ description: >-
 
 ## 标准编排步骤
 1. **初始化运行目录（内置前置拦截）**：
-   `python .agents/skills/vave-orchestrator/scripts/pipeline_state.py init --run-dir outputs/audit_trail/<run_id> --final-dir outputs/final --input <input.xlsx>`
+   `python .agents/skills/vave-proposal-maker/scripts/pipeline_state.py init --run-dir outputs/audit_trail/<run_id> --final-dir outputs/final --input <input.xlsx>`
 2. **执行 P0 + P1**：调用 [vave-p0-p1-intake-cost](../vave-p0-p1-intake-cost/SKILL.md) 完成 P0 体检（仅产出 `p0_inspection.json`/`missing_data_checklist.md`） → **委托独立只读 QA 子代理**运行 `vave-qa-gatekeeper` 验签 P0（若 `BLOCKED` 立即中止并输出清单） → 执行 P1 成本基线 → **委托独立只读 QA 子代理**验签 P1。
 3. **执行 P2**：检查 `check-unlock --phase P2`，调用 [vave-p2-function-fast](../vave-p2-function-fast/SKILL.md) → **委托独立只读 QA 子代理**盲审并验签 P2（若发现安全/法规漏项，按 `LOOP-01` 回退 P1 一次）。
 4. **执行 P3**：检查 `check-unlock --phase P3`，调用 [vave-p3-innovation](../vave-p3-innovation/SKILL.md) → **委托独立只读 QA 子代理**盲审材料方向/五棱镜并验签 P3。

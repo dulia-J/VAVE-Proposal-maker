@@ -30,7 +30,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..",
 SKILLS_DIR = os.path.join(ROOT, ".agents", "skills")
 PY = sys.executable
 
-ORCH_SCRIPT = os.path.join(SKILLS_DIR, "vave-orchestrator", "scripts", "pipeline_state.py")
+ORCH_SCRIPT = os.path.join(SKILLS_DIR, "vave-proposal-maker", "scripts", "pipeline_state.py")
 P0_SCRIPT = os.path.join(SKILLS_DIR, "vave-p0-p1-intake-cost", "scripts", "p0_input_validator.py")
 P1_SCRIPT = os.path.join(SKILLS_DIR, "vave-p0-p1-intake-cost", "scripts", "p1_cost_engine.py")
 P2_SCRIPT = os.path.join(SKILLS_DIR, "vave-p2-function-fast", "scripts", "p2_value_math.py")
@@ -52,7 +52,7 @@ def run_cmd(cmd: list[str], expect_rc: int = 0) -> subprocess.CompletedProcess:
 def test_0_skill_compliance() -> None:
     print("[TEST 0] Antigravity Skill 规范与渐进式链接校验 ...")
     expected_skills = [
-        "vave-orchestrator",
+        "vave-proposal-maker",
         "vave-p0-p1-intake-cost",
         "vave-p2-function-fast",
         "vave-p3-innovation",

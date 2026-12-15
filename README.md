@@ -48,7 +48,7 @@ flowchart LR
 
 | Skill 名称 | 职责范围 | 入口说明 |
 |---|---|---|
-| `vave-orchestrator` | 全链路状态机编排、前置输入拦截、`LOOP-01~03` 回环与熔断 | [SKILL.md](./.agents/skills/vave-orchestrator/SKILL.md) |
+| **`vave-proposal-maker`**（主入口） | 全链路主控编排、前置输入拦截、`LOOP-01~03` 回环与熔断 | [SKILL.md](./.agents/skills/vave-proposal-maker/SKILL.md) |
 | `vave-p0-p1-intake-cost` | P0 三级必填硬阻断校验 & P1 四段式成本基线计算（零兜底跨品类字典） | [SKILL.md](./.agents/skills/vave-p0-p1-intake-cost/SKILL.md) |
 | `vave-p2-function-fast` | P2 动宾功能提取、5 专业 0-4 评分、双口径 VI/田中诊断与 Cost-FAST | [SKILL.md](./.agents/skills/vave-p2-function-fast/SKILL.md) |
 | `vave-p3-innovation` | P3 五维创新发散（第一性原理/TRIZ/对标/DFMA/材工BOP）与 P3-6 收敛 | [SKILL.md](./.agents/skills/vave-p3-innovation/SKILL.md) |
@@ -92,14 +92,14 @@ pip install -r requirements.txt
 在支持 `.agents/skills/` 的 AI 编码助手（如 Antigravity / Codex / Claude Code 等）中直接调用：
 
 ```text
-请使用 vave-orchestrator 对 ./RD_输入模版-v4.0.xlsx 执行 VAVE 全链路分析
+请使用 vave-proposal-maker 对 ./RD_输入模版-v4.0.xlsx 执行 VAVE 全链路分析
 ```
 
-或按阶段通过 CLI 调用（详细 JSON Schema 请参见 [input-schemas.md](./.agents/skills/vave-orchestrator/references/input-schemas.md)）：
+或按阶段通过 CLI 调用（详细 JSON Schema 请参见 [input-schemas.md](./.agents/skills/vave-proposal-maker/references/input-schemas.md)）：
 
 ```bash
 # 1. 初始化运行目录（含前置输入拦截）
-python .agents/skills/vave-orchestrator/scripts/pipeline_state.py init --run-dir outputs/audit_trail/demo_run --final-dir outputs/final --input ./RD_输入模版-v4.0.xlsx
+python .agents/skills/vave-proposal-maker/scripts/pipeline_state.py init --run-dir outputs/audit_trail/demo_run --final-dir outputs/final --input ./RD_输入模版-v4.0.xlsx
 
 # 2. P0 输入体检与 P0 QA 门禁
 python .agents/skills/vave-p0-p1-intake-cost/scripts/p0_input_validator.py --input ./RD_输入模版-v4.0.xlsx --run-dir outputs/audit_trail/demo_run
@@ -110,7 +110,7 @@ python .agents/skills/vave-p0-p1-intake-cost/scripts/p1_cost_engine.py --run-dir
 python .agents/skills/vave-qa-gatekeeper/scripts/qa_gate_runner.py --phase P1 --run-dir outputs/audit_trail/demo_run
 
 # 4. 生成 P2~P5 输入骨架并做预检
-python .agents/skills/vave-orchestrator/scripts/pipeline_state.py scaffold --run-dir outputs/audit_trail/demo_run --phase P2
+python .agents/skills/vave-proposal-maker/scripts/pipeline_state.py scaffold --run-dir outputs/audit_trail/demo_run --phase P2
 ```
 
 ### 4. 运行自动化回归与完整性测试
@@ -133,7 +133,7 @@ python .agents/skills/vave-qa-gatekeeper/scripts/run_v3_integrity_tests.py
 ```text
 VAVE-Proposal-maker/
 ├── .agents/skills/                      # 7 个 VAVE 核心 Agent Skills、参考契约与 QA 测试套件
-│   ├── vave-orchestrator/
+│   ├── vave-proposal-maker/
 │   ├── vave-p0-p1-intake-cost/
 │   ├── vave-p2-function-fast/
 │   ├── vave-p3-innovation/

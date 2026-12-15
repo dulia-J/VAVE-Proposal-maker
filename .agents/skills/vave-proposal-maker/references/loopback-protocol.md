@@ -10,7 +10,7 @@
 | **`LOOP-03`（P5 Track A 基准回收期超过 `max_payback_months`）** | 回退 `P4` 切换低投入/高复用方案组合（归档并重置 `P4..P5`） | `1` 次 | 触发 `LOOP_CIRCUIT_BREAKER`（RC=2），移交财务/PM 裁决投资预算。 |
 
 ## 2. 自动化回环与熔断命令（`pipeline_state.py loopback`）
-- 执行指令：`python .agents/skills/vave-orchestrator/scripts/pipeline_state.py loopback --run-dir outputs/audit_trail/<run_id> --loop <LOOP-01|LOOP-02|LOOP-03> --reason "<触发原因>"`
+- 执行指令：`python .agents/skills/vave-proposal-maker/scripts/pipeline_state.py loopback --run-dir outputs/audit_trail/<run_id> --loop <LOOP-01|LOOP-02|LOOP-03> --reason "<触发原因>"`
 - 自动动作：将目标阶段及下游目录完整归档至 `_loopback_history/<LOOP>_attempt<n>_<ts>/`，清理对应阶段残留 `gate_report.json` 并重置 `phase_status="PENDING"`、`retry_counts=0`；超过 `MAX_LOOPS=1` 立即置 `status="LOOP_CIRCUIT_BREAKER"` 并返回退出码 `2`。
 - **`LOOP-04`（P7 预留契约）**：P7 DV/PV 试验未通过 → 冻结主 ECN 并激活 P5/P6 留存的 `HOLD_BACKUP` 互斥备选方案。
 

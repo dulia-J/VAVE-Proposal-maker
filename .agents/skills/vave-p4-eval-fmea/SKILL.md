@@ -9,7 +9,7 @@ description: >-
 # P4 基准对照评价、红线拦截与 FAST-FMEA 交付 (`vave-p4-eval-fmea`)
 
 ## 入口前置守卫与防污染规则
-- 若独立调用时缺少合法 RD `.xlsx` 输入或上游 `outputs/audit_trail/<run_id>/P3/`（`P3` 门禁 `PASS` 且哈希校验通过），立即停止且不建目录，并按 [vave-orchestrator](../vave-orchestrator/SKILL.md) 返回《VAVE Skill 操作指引》。
+- 若独立调用时缺少合法 RD `.xlsx` 输入或上游 `outputs/audit_trail/<run_id>/P3/`（`P3` 门禁 `PASS` 且哈希校验通过），立即停止且不建目录，并按 [vave-proposal-maker](../vave-proposal-maker/SKILL.md) 返回《VAVE Skill 操作指引》。
 - **防污染与理论升级**：`p4_input` 必须位于当前 `run_dir` 内；Stage 1 红线覆盖中英双语全品类表达与结构化布尔标记（动态解析上下文卡标准/硬点，安全件减薄需实质等效结构与 CAE/校核证明）；强制校全 5 维收紧客观评分锚点（降本 ±1 档、未实测高危风控上限 `3/5`、Track A 动态回收期投资分、周期分、DFMA 增工序限分，冻结权重严格 `[0.30,0.25,0.20,0.15,0.10]`）；FMEA 采用 **AIAG-VDA AP (`H/M/L`, 含改善前/后 `pre/post_sod`) + RPN 双轨门禁**，`S>=9` 未实测禁将 `O/D` 均压至 `<=2`；外币自动换算为 `CNY`（仅实际使用未核实外币汇率时挂 `YS_FX_RATE_ASSUMED`）。
 
 ## 渐进式参考规范

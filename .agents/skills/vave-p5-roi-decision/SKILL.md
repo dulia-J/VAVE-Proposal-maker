@@ -28,10 +28,10 @@ description: >-
 
 ## 标准执行步骤
 1. 可选先用状态机生成 P5 输入骨架：
-   `python .agents/skills/vave-orchestrator/scripts/pipeline_state.py scaffold --run-dir outputs/audit_trail/<run_id> --phase P5`
+   `python .agents/skills/vave-proposal-maker/scripts/pipeline_state.py scaffold --run-dir outputs/audit_trail/<run_id> --phase P5`
 2. 运行 P5 ROI 决策脚本（自动核验 B+C 数据属性 `QUOTED_VENDOR`/`ESTIMATED_ENGINEERING`/`ZERO_INVESTMENT` 并调用 `sync_final_deliverables_with_p5` 同步权威回写 `outputs/final/` 消除 `P4_PREVIEW_PENDING_P5`）：
    `python .agents/skills/vave-p5-roi-decision/scripts/p5_roi_decision.py --run-dir outputs/audit_trail/<run_id> [--p5-input <p5_input.json>]`
 3. 触发**独立只读 QA 子代理**门禁验签（含 `QA-P5-06` 终版回写后全量数值与污染重检，以及真人工 `GATE-03` 外部凭据核验；严禁生产代理自填虚拟姓名放行）：
    `python .agents/skills/vave-qa-gatekeeper/scripts/qa_gate_runner.py --phase P5 --run-dir outputs/audit_trail/<run_id> --verifier-mode INDEPENDENT_SUBAGENT`
 4. 若输出 `LOOP-03_TRIGGERED`，执行状态机回环重算或熔断人工裁决：
-   `python .agents/skills/vave-orchestrator/scripts/pipeline_state.py loopback --run-dir outputs/audit_trail/<run_id> --loop LOOP-03 --reason "<静态回收期超期说明>"`
+   `python .agents/skills/vave-proposal-maker/scripts/pipeline_state.py loopback --run-dir outputs/audit_trail/<run_id> --loop LOOP-03 --reason "<静态回收期超期说明>"`

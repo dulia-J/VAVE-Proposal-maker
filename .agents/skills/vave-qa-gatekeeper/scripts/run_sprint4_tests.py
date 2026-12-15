@@ -24,7 +24,7 @@ import openpyxl
 ROOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", ".."))
 SKILLS_DIR = os.path.join(ROOT_DIR, ".agents", "skills")
 QA_SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
-ORCH_SCRIPTS_DIR = os.path.join(SKILLS_DIR, "vave-orchestrator", "scripts")
+ORCH_SCRIPTS_DIR = os.path.join(SKILLS_DIR, "vave-proposal-maker", "scripts")
 P0_P1_SCRIPTS_DIR = os.path.join(SKILLS_DIR, "vave-p0-p1-intake-cost", "scripts")
 P2_SCRIPTS_DIR = os.path.join(SKILLS_DIR, "vave-p2-function-fast", "scripts")
 P3_SCRIPTS_DIR = os.path.join(SKILLS_DIR, "vave-p3-innovation", "scripts")

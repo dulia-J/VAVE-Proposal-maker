@@ -10,7 +10,7 @@ description: >-
 # 独立质检与防幻觉门禁层 (`vave-qa-gatekeeper`)
 
 ## 入口前置守卫与防污染职责
-- 若独立调用时未指定有效 `--run-dir`（无对应阶段 `outputs/audit_trail/<run_id>/` 工件）或缺少合法 RD `.xlsx` 输入，立即停止且不建目录，并按 [vave-orchestrator](../vave-orchestrator/SKILL.md) 返回《VAVE Skill 操作指引》。
+- 若独立调用时未指定有效 `--run-dir`（无对应阶段 `outputs/audit_trail/<run_id>/` 工件）或缺少合法 RD `.xlsx` 输入，立即停止且不建目录，并按 [vave-proposal-maker](../vave-proposal-maker/SKILL.md) 返回《VAVE Skill 操作指引》。
 - **单向只读门禁与防污染扫查**：每阶段签发 `PASS` 自动绑定 `input_sha256` 与 `artifact_hashes`，截断未验签或被篡改草稿；在 `P2~P4` 主动扫描并拦截历史件号、SOP 示例专属术语与跨 `run_id` 路径泄露。
 
 ## 职责边界（独立只读子代理 + 人机分工边界）

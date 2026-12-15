@@ -10,7 +10,7 @@ description: >-
 # P0 输入体检与 P1 四段式成本基线 (`vave-p0-p1-intake-cost`)
 
 ## 入口前置守卫与防污染规则
-- 若独立调用且未提供有效路径、非 `.xlsx` 或缺少 `RD-BOM输入表` / `项目上下文与商业约束卡`（含 `bom_level` 表头），立即停止且不建目录，直接按 [vave-orchestrator](../vave-orchestrator/SKILL.md) 规范通过 [p0_input_validator.py](./scripts/p0_input_validator.py) 返回《VAVE Skill 操作指引》。
+- 若独立调用且未提供有效路径、非 `.xlsx` 或缺少 `RD-BOM输入表` / `项目上下文与商业约束卡`（含 `bom_level` 表头），立即停止且不建目录，直接按 [vave-proposal-maker](../vave-proposal-maker/SKILL.md) 规范通过 [p0_input_validator.py](./scripts/p0_input_validator.py) 返回《VAVE Skill 操作指引》。
 - **防污染与去过拟合**：支持 `L1..Ln` 任意深度 BOM 及金属/高分子/电子/线束多品类材料工艺；`P1` 执行前强制核验 `P0/gate_report.json` 哈希血缘，严禁读取历史 `outputs/`，多层通用子组件按公开费率估算并强制挂 `YS_GENERIC_SUBASSY_RATE`。
 
 ## 渐进式参考规范

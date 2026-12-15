@@ -19,7 +19,7 @@ from datetime import datetime
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 PY = sys.executable
 
-ORCH = ".agents/skills/vave-orchestrator/scripts/pipeline_state.py"
+ORCH = ".agents/skills/vave-proposal-maker/scripts/pipeline_state.py"
 P0_SC = ".agents/skills/vave-p0-p1-intake-cost/scripts/p0_input_validator.py"
 P1_SC = ".agents/skills/vave-p0-p1-intake-cost/scripts/p1_cost_engine.py"
 P2_SC = ".agents/skills/vave-p2-function-fast/scripts/p2_value_math.py"

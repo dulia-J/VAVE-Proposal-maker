@@ -1102,9 +1102,9 @@ def format_usage_guide(reason: str) -> str:
         "   - 目标主研究对象、VAVE 研究边界层、预估年产量 `Q`、剩余生命周期 `L`、目标单件降本率、允许最长静态回收期、强制法规与冻结硬点。",
         "",
         "## 3. 完善输入后的标准调用示例",
-        "- **对话调用示例**：`请使用 vave-orchestrator 对 ./RD_输入模版-v4.0.xlsx 执行 VAVE 全链路分析`",
+        "- **对话调用示例**：`请使用 vave-proposal-maker 对 ./RD_输入模版-v4.0.xlsx 执行 VAVE 全链路分析`",
         "- **命令行调用示例**：",
-        "  1. `python .agents/skills/vave-orchestrator/scripts/pipeline_state.py init --run-dir outputs/audit_trail/<run_id> --final-dir outputs/final --input <path/to/input.xlsx>`",
+        "  1. `python .agents/skills/vave-proposal-maker/scripts/pipeline_state.py init --run-dir outputs/audit_trail/<run_id> --final-dir outputs/final --input <path/to/input.xlsx>`",
         "  2. `python .agents/skills/vave-p0-p1-intake-cost/scripts/p0_input_validator.py --input <path/to/input.xlsx> --run-dir outputs/audit_trail/<run_id>`",
     ])
 

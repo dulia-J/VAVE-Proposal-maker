@@ -1646,7 +1646,7 @@ def write_gate_report(
 
     if full["status"] in ("FAIL", "BLOCKED") and os.path.isfile(os.path.join(run_dir, "pipeline_state.json")):
         try:
-            orch_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "vave-orchestrator", "scripts"))
+            orch_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "vave-proposal-maker", "scripts"))
             if orch_dir not in sys.path:
                 sys.path.insert(0, orch_dir)
             from pipeline_state import record_gate as _sync_record_gate

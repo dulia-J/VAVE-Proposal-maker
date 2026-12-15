@@ -27,7 +27,7 @@ QA_SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
 SKILLS_DIR = os.path.abspath(os.path.join(QA_SCRIPTS_DIR, "..", ".."))
 ROOT_DIR = os.path.abspath(os.path.join(SKILLS_DIR, "..", ".."))
 
-ORCH_SCRIPT = os.path.join(SKILLS_DIR, "vave-orchestrator", "scripts", "pipeline_state.py")
+ORCH_SCRIPT = os.path.join(SKILLS_DIR, "vave-proposal-maker", "scripts", "pipeline_state.py")
 P0_SCRIPT = os.path.join(SKILLS_DIR, "vave-p0-p1-intake-cost", "scripts", "p0_input_validator.py")
 P1_SCRIPT = os.path.join(SKILLS_DIR, "vave-p0-p1-intake-cost", "scripts", "p1_cost_engine.py")
 P2_SCRIPT = os.path.join(SKILLS_DIR, "vave-p2-function-fast", "scripts", "p2_value_math.py")
@@ -162,7 +162,7 @@ def test_1_static_dehardcoding_and_no_silent_swallows() -> None:
         os.path.join(SKILLS_DIR, "vave-qa-gatekeeper", "scripts", "contamination_guard.py"),
         os.path.join(SKILLS_DIR, "vave-qa-gatekeeper", "scripts", "qa_independent_specs.py"),
         os.path.join(SKILLS_DIR, "vave-qa-gatekeeper", "scripts", "qa_gate_runner.py"),
-        os.path.join(SKILLS_DIR, "vave-orchestrator", "scripts", "pipeline_state.py"),
+        os.path.join(SKILLS_DIR, "vave-proposal-maker", "scripts", "pipeline_state.py"),
         os.path.join(SKILLS_DIR, "vave-p0-p1-intake-cost", "scripts", "p0_input_validator.py"),
         os.path.join(SKILLS_DIR, "vave-p0-p1-intake-cost", "scripts", "p1_cost_engine.py"),
         os.path.join(SKILLS_DIR, "vave-p2-function-fast", "scripts", "p2_value_math.py"),

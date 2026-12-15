@@ -24,11 +24,11 @@ for run_id, inp in CASES:
     log_lines = [f"=== ROUND 1 LIVE RUN: {run_id} | input={inp} | start={ts} ==="]
 
     cmds = [
-        [PY, ".agents/skills/vave-orchestrator/scripts/pipeline_state.py", "init", "--run-dir", run_dir, "--final-dir", final_dir, "--input", inp],
+        [PY, ".agents/skills/vave-proposal-maker/scripts/pipeline_state.py", "init", "--run-dir", run_dir, "--final-dir", final_dir, "--input", inp],
         [PY, ".agents/skills/vave-p0-p1-intake-cost/scripts/p0_input_validator.py", "--input", inp, "--run-dir", run_dir],
         [PY, ".agents/skills/vave-qa-gatekeeper/scripts/qa_gate_runner.py", "--phase", "P0", "--run-dir", run_dir],
-        [PY, ".agents/skills/vave-orchestrator/scripts/pipeline_state.py", "record-gate", "--run-dir", run_dir, "--phase", "P0"],
-        [PY, ".agents/skills/vave-orchestrator/scripts/pipeline_state.py", "check-unlock", "--run-dir", run_dir, "--phase", "P1"],
+        [PY, ".agents/skills/vave-proposal-maker/scripts/pipeline_state.py", "record-gate", "--run-dir", run_dir, "--phase", "P0"],
+        [PY, ".agents/skills/vave-proposal-maker/scripts/pipeline_state.py", "check-unlock", "--run-dir", run_dir, "--phase", "P1"],
         [PY, ".agents/skills/vave-p0-p1-intake-cost/scripts/p1_cost_engine.py", "--run-dir", run_dir],
     ]
     for cmd in cmds:

@@ -10,7 +10,7 @@ description: >-
 # P2 功能分级、5人评分、双口径 VI 与 Cost-FAST (`vave-p2-function-fast`)
 
 ## 入口前置守卫与防污染规则
-- 若独立调用时缺少合法 RD `.xlsx` 输入或上游 `outputs/audit_trail/<run_id>/P1/`（`P1` 门禁 `PASS` 且哈希校验通过），立即停止且不建目录，并按 [vave-orchestrator](../vave-orchestrator/SKILL.md) 返回《VAVE Skill 操作指引》。
+- 若独立调用时缺少合法 RD `.xlsx` 输入或上游 `outputs/audit_trail/<run_id>/P1/`（`P1` 门禁 `PASS` 且哈希校验通过），立即停止且不建目录，并按 [vave-proposal-maker](../vave-proposal-maker/SKILL.md) 返回《VAVE Skill 操作指引》。
 - **防污染与去过拟合**：`p2_input` 必须位于当前 `run_dir` 内（禁跨 `run_id` / 禁读 `outputs/final/`）；严禁混入 SOP 示例功能名或历史件号；高安全纯结构或电控件无纯多余功能时允许 `ELIM = 0`。
 
 ## 渐进式参考规范

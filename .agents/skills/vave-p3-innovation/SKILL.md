@@ -9,7 +9,7 @@ description: >-
 # P3 五维创新发散与 P3-6 收敛总池 (`vave-p3-innovation`)
 
 ## 入口前置守卫与防污染规则
-- 若独立调用时缺少合法 RD `.xlsx` 输入或上游 `outputs/audit_trail/<run_id>/P2/`（`P2` 门禁 `PASS` 且哈希校验通过），立即停止且不建目录，并按 [vave-orchestrator](../vave-orchestrator/SKILL.md) 返回《VAVE Skill 操作指引》。
+- 若独立调用时缺少合法 RD `.xlsx` 输入或上游 `outputs/audit_trail/<run_id>/P2/`（`P2` 门禁 `PASS` 且哈希校验通过），立即停止且不建目录，并按 [vave-proposal-maker](../vave-proposal-maker/SKILL.md) 返回《VAVE Skill 操作指引》。
 - **防污染与去过拟合**：`p3_input` 必须位于当前 `run_dir` 内，严禁引用历史 `outputs/`、模板示例件号或跨品类假设；优化层级通用支持 `L1系统架构级 | L2跨组件架构级 | L3穿透单件级 | Ln底层单件级`。
 
 ## 渐进式参考规范
