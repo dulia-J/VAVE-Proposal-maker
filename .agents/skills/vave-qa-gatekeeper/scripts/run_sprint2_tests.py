@@ -247,7 +247,7 @@ def _build_3layer_clean_payloads(p1: dict) -> tuple[dict, dict]:
                         "target_fn_ids": ["F2", "H1"], "target_part_nos": ["CMP-FLUID-BRKT-01", "BOP-FLUID-SCR-01", "CMP-FLUID-BODY-01"],
                         "source_p2_channel": "LV-B", "fast_route_ref": "F2/H1 -> P3-1一体压铸裁剪", "derived_from_reasoning_id": "FP-R1", "bom_feature_anchor": "process=stamping; material=CRS-DC04",
                         "offsetting_cost_risk": "需增加Al-ADC12阀体模具局部滑块抽芯约6万元(B账计入)",
-                        "tooling_b_cny": 60000, "validation_c_cny": 25000, "lead_time_months": 3, "currency": "CNY",
+                        "tooling_b_cny": 60000, "validation_c_cny": 25000, "bc_cost_grade": "ESTIMATED_ENGINEERING", "bc_cost_source": "同类压铸模具滑块及台架试验类比估算", "lead_time_months": 3, "currency": "CNY",
                         "description": "在Al-ADC12主阀体压铸模增设一体定位凸台，取消独立金属支架与4颗螺钉",
                         "estimated_saving_pct": round(ci_brkt + ci_scr, 4), "saving_derivation": "CALC:CI(CMP-FLUID-BRKT-01)+CI(BOP-FLUID-SCR-01)",
                         "overlap_cluster_id": "C-BRKT", "evidence_source": "SOP:SOP-I1#2", "yellow_signs": ["YS_NO_CAL_CLOSED"],
@@ -258,7 +258,7 @@ def _build_3layer_clean_payloads(p1: dict) -> tuple[dict, dict]:
                         "source_p2_channel": "PROTECT", "fast_route_ref": "F1 -> P3-1 仅提良率", "derived_from_reasoning_id": "FP-R2", "bom_feature_anchor": "process=die_casting; material=Al-ADC12",
                         "action_type": "process_efficiency", "functional_equivalence_proof": "主耐压截面与壁厚100%保持不变，仅优化模流排渣口提升压铸良率",
                         "offsetting_cost_risk": "流道改模费用约1.5万元，不影响承压厚度",
-                        "tooling_b_cny": 15000, "validation_c_cny": 5000, "lead_time_months": 1.5, "currency": "CNY",
+                        "tooling_b_cny": 15000, "validation_c_cny": 5000, "bc_cost_grade": "ESTIMATED_ENGINEERING", "bc_cost_source": "模具浇排系统修模费用工程类比估算", "lead_time_months": 1.5, "currency": "CNY",
                         "description": "PROTECT合规工艺提效：优化Al-ADC12压铸浇排系统提升良率降低废料损",
                         "estimated_saving_pct": round(0.06 * ci_body, 4), "saving_derivation": "CALC:0.06*CI(CMP-FLUID-BODY-01)",
                         "overlap_cluster_id": "STANDALONE", "evidence_source": "SOP:SOP-I1#2", "yellow_signs": ["YS_NO_CAL_CLOSED"],
@@ -278,7 +278,7 @@ def _build_3layer_clean_payloads(p1: dict) -> tuple[dict, dict]:
                         "target_fn_ids": ["F2", "H1"], "target_part_nos": ["CMP-FLUID-BRKT-01", "CMP-FLUID-BODY-01"],
                         "source_p2_channel": "H*", "fast_route_ref": "H1 -> P3-2 TRIZ组件裁剪", "derived_from_reasoning_id": "TRIZ-R1", "bom_feature_anchor": "process=stamping; finish=电镀锌",
                         "offsetting_cost_risk": "同C-BRKT簇，需同步校核压铸凸台耐振",
-                        "tooling_b_cny": 60000, "validation_c_cny": 20000, "lead_time_months": 3, "currency": "CNY",
+                        "tooling_b_cny": 60000, "validation_c_cny": 20000, "bc_cost_grade": "ESTIMATED_ENGINEERING", "bc_cost_source": "凸台改模及振动台架工程估算", "lead_time_months": 3, "currency": "CNY",
                         "description": "TRIZ裁剪独立支架消除H1叠装公差偏移",
                         "estimated_saving_pct": round(ci_brkt, 4), "saving_derivation": "CALC:CI(CMP-FLUID-BRKT-01)",
                         "overlap_cluster_id": "C-BRKT", "evidence_source": "SOP:SOP-I2#2", "yellow_signs": ["YS_NO_CAL_CLOSED"],
@@ -288,7 +288,7 @@ def _build_3layer_clean_payloads(p1: dict) -> tuple[dict, dict]:
                         "target_fn_ids": ["F4"], "target_part_nos": ["CMP-FLUID-SEAL-01"],
                         "source_p2_channel": "LV-A", "fast_route_ref": "F4 -> P3-1/P3-3 密封集约化", "derived_from_reasoning_id": "TRIZ-R2", "bom_feature_anchor": "material=EPDM; process=molding",
                         "offsetting_cost_risk": "改截面需重新验证-40~120C密封压缩永久变形",
-                        "tooling_b_cny": 12000, "validation_c_cny": 15000, "lead_time_months": 2, "currency": "CNY",
+                        "tooling_b_cny": 12000, "validation_c_cny": 15000, "bc_cost_grade": "ESTIMATED_ENGINEERING", "bc_cost_source": "EPDM模具修改及高低温试验类比估算", "lead_time_months": 2, "currency": "CNY",
                         "description": "应用#3局部质量优化EPDM密封圈截面空腔比减少15%胶料消耗",
                         "estimated_saving_pct": round(0.15 * ci_seal, 4), "saving_derivation": "CALC:0.15*CI(CMP-FLUID-SEAL-01)",
                         "overlap_cluster_id": "C-SEAL", "evidence_source": "SOP:SOP-I2#2", "yellow_signs": ["YS_NO_CAL_CLOSED"],
@@ -308,7 +308,7 @@ def _build_3layer_clean_payloads(p1: dict) -> tuple[dict, dict]:
                         "target_fn_ids": ["F4"], "target_part_nos": ["CMP-FLUID-SEAL-01"],
                         "source_p2_channel": "LV-A", "fast_route_ref": "F4 -> P3-3 密封集约化", "derived_from_reasoning_id": "BM-R1", "bom_feature_anchor": "material=EPDM; process=molding",
                         "offsetting_cost_risk": "需核验标准O型圈沟槽尺寸适配",
-                        "tooling_b_cny": 8000, "validation_c_cny": 10000, "lead_time_months": 1.5, "currency": "CNY",
+                        "tooling_b_cny": 8000, "validation_c_cny": 10000, "bc_cost_grade": "ESTIMATED_ENGINEERING", "bc_cost_source": "标准件匹配试装及试验类比估算", "lead_time_months": 1.5, "currency": "CNY",
                         "description": "对标行业通用平台EPDM密封圈集采替代专用开模件",
                         "estimated_saving_pct": round(0.12 * ci_seal, 4), "saving_derivation": "CALC:0.12*CI(CMP-FLUID-SEAL-01)",
                         "overlap_cluster_id": "C-SEAL-PLAT", "evidence_source": "SOP:SOP-I3#2", "yellow_signs": ["YS_NO_TEARDOWN_TRUTH"],
@@ -327,7 +327,7 @@ def _build_3layer_clean_payloads(p1: dict) -> tuple[dict, dict]:
                         "target_fn_ids": ["F5"], "target_part_nos": ["CMP-FLUID-COVER-01"],
                         "source_p2_channel": "ELIM", "fast_route_ref": "F5 -> P3-4 ECRS直砍Logo", "derived_from_reasoning_id": "DFMA-R1", "bom_feature_anchor": "finish=激光蚀刻Logo; vis=C",
                         "offsetting_cost_risk": "零增本；改用既有注塑模腔日历章追溯",
-                        "tooling_b_cny": 2000, "validation_c_cny": 0, "lead_time_months": 0.5, "currency": "CNY",
+                        "tooling_b_cny": 2000, "validation_c_cny": 0, "bc_cost_grade": "ESTIMATED_ENGINEERING", "bc_cost_source": "注塑模腔日期章蚀刻改造估算", "lead_time_months": 0.5, "currency": "CNY",
                         "description": "ECRS取消C-隐蔽区上盖激光蚀刻Logo工序",
                         "estimated_saving_pct": round(fin_cov, 4), "saving_derivation": "CALC:FINISH_CI(CMP-FLUID-COVER-01)",
                         "overlap_cluster_id": "C-LOGO", "evidence_source": "SOP:SOP-I4#2", "yellow_signs": ["YS_NO_CAL_CLOSED"],
@@ -346,7 +346,7 @@ def _build_3layer_clean_payloads(p1: dict) -> tuple[dict, dict]:
                         "target_fn_ids": ["F3"], "target_part_nos": ["CMP-FLUID-BUSBAR-01"],
                         "source_p2_channel": "LV-B", "fast_route_ref": "F3 -> P3-5 镀银切镀锡", "derived_from_reasoning_id": "MPS-R1", "bom_feature_anchor": "finish=局部镀银; material=CuSn6",
                         "offsetting_cost_risk": "需增加抗氧化钝化后处理工序约0.02元/件及DV试验费",
-                        "tooling_b_cny": 5000, "validation_c_cny": 30000, "lead_time_months": 2.5, "currency": "CNY",
+                        "tooling_b_cny": 5000, "validation_c_cny": 30000, "bc_cost_grade": "ESTIMATED_ENGINEERING", "bc_cost_source": "镀锡工艺切线及双85DV试验类比估算", "lead_time_months": 2.5, "currency": "CNY",
                         "description": "消除镀银过剩，将导电排切换为高抗蚀镀锡(28元/m2)",
                         "estimated_saving_pct": round(fin_bus * (1.0 - 28.0 / 165.0), 4), "saving_derivation": "CALC:FINISH_CI(CMP-FLUID-BUSBAR-01)*(1-28/165)",
                         "overlap_cluster_id": "C-BUSBAR-TIN", "evidence_source": "SOP:SOP-I5#2", "yellow_signs": ["YS_NO_CAL_CLOSED"],
@@ -568,8 +568,14 @@ def test_tc_fix_09_l1_anchor_biw_labels() -> None:
     assert "YS_L1_ANCHOR_VARIANCE_UNSPECIFIED" in p1_l1["yellow_signs"]
     assert "YS_ESTIMATED_COST_SPLIT" in p1_l1["yellow_signs"]
 
-    # 9B: Case B (BIW Package Tray) -> BIW_IMMERSION 0.25x brings ED share well below 10%
-    case_b_xlsx = os.path.join(ROOT, "tests", "real_boms", "case_b_lwv_package_tray.xlsx")
+    # 9B: Case B (BIW Package Tray) -> explicit BIW_IMMERSION context 0.25x brings ED share well below 10%
+    case_b_src = os.path.join(ROOT, "tests", "real_boms", "case_b_lwv_package_tray.xlsx")
+    case_b_xlsx = os.path.join(SPRINT2_DIR, "tc09_case_b_biw.xlsx")
+    wb_cb = openpyxl.load_workbook(case_b_src)
+    ws_cb_ctx = wb_cb["项目上下文与商业约束卡"]
+    ws_cb_ctx.cell(ws_cb_ctx.max_row + 1, 1, "涂装场景 (coating_context)")
+    ws_cb_ctx.cell(ws_cb_ctx.max_row, 2, "BIW_IMMERSION")
+    wb_cb.save(case_b_xlsx)
     _, _, p1_cb = _init_and_run_p0_p1("tc09_case_b", case_b_xlsx)
     assert p1_cb["coating_context"] == "BIW_IMMERSION" and abs(p1_cb["coating_context_factor"] - 0.25) < 1e-6
     ed_row = next(x for x in p1_cb["lines"] if x["part_no"].endswith("-ED"))
@@ -690,7 +696,7 @@ def test_tc_fix_11_p2_gates_and_quota() -> None:
     os.makedirs(os.path.dirname(p2a_in), exist_ok=True)
     with open(p2a_in, "w", encoding="utf-8") as fp:
         json.dump(p2_a, fp, ensure_ascii=False, indent=2)
-    run_cmd([PY, P2_SCRIPT, "--run-dir", t11a, "--p2-input", p2a_in])
+    run_cmd([PY, P2_SCRIPT, "--run-dir", t11a, "--p2-input", p2a_in], expect_rc=2)
     run_cmd([PY, QA_SCRIPT, "--phase", "P2", "--run-dir", t11a], expect_rc=2)
     with open(os.path.join(t11a, "P2", "gate_report.json"), "r", encoding="utf-8") as fp:
         assert next(a for a in json.load(fp)["assertions"] if a["id"] == "QA-P2-11")["status"] == "FAIL"
@@ -759,18 +765,20 @@ def test_tc_fix_12_to_16_p2_and_p3_suite() -> None:
     pr16a = run_cmd([PY, P2_SCRIPT, "--run-dir", base_dir, "--p2-input", lp_in], expect_rc=2)
     assert "RULE2_SELF_LOOP_ERROR" in pr16a.stdout
 
-    # TC-FIX-16B: P2b missing round1_upper_triangle triggers WARN_CONSENSUS_NEED_HUMAN_REVIEW
+    # TC-FIX-16B: P2b missing round1_upper_triangle is hard-blocked (P2B_ROUND1_MATRIX_MISSING) under V3-T03
     t16b = os.path.join(SPRINT2_DIR, "tc16b_consensus")
     shutil.copytree(base_dir, t16b)
     _sync_cloned_gates(t16b, "tc16b_consensus", ("P0", "P1"))
     p2_no_r1 = json.loads(json.dumps(p2_ok))
     for ex in p2_no_r1["p2b"]["experts"]:
         ex.pop("round1_upper_triangle", None)
-    _run_p2_and_qa(t16b, p2_no_r1)
-    with open(os.path.join(t16b, "P2", "p2b_scoring.json"), "r", encoding="utf-8") as fp:
-        p2b_no_r1 = json.load(fp)
-    assert any("WARN_CONSENSUS_NEED_HUMAN_REVIEW" in w for w in p2b_no_r1.get("warnings", []))
-    print("  -> [TC-FIX-16] PASS (RULE-2自循环拦阻, P2b伪共识告警, Worth标定精确算得cost_gap)")
+    in16b = os.path.join(t16b, "P2", "_p2_no_r1.json")
+    os.makedirs(os.path.dirname(in16b), exist_ok=True)
+    with open(in16b, "w", encoding="utf-8") as fp:
+        json.dump(p2_no_r1, fp, ensure_ascii=False, indent=2)
+    pr16b = run_cmd([PY, P2_SCRIPT, "--run-dir", t16b, "--p2-input", in16b], expect_rc=2)
+    assert "P2B_ROUND1_MATRIX_MISSING" in pr16b.stdout
+    print("  -> [TC-FIX-16] PASS (RULE-2自循环拦阻, 缺首轮打分硬阻断, Worth标定精确算得cost_gap)")
 
     # TC-FIX-12: Missing lineage -> UNGROUNDED_IDEA; PROTECT without functional_equivalence_proof -> PROTECT_VIOLATION
     p3_ungr = json.loads(json.dumps(p3_ok))

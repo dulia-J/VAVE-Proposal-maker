@@ -287,7 +287,7 @@ def _setup_pipeline(case_name: str, host_post: str | None = "CE", bc_mode: str =
             },
         },
         "evaluations": [
-            {"idea_id": "V2-FP-01", "scores": [4, 4, 3, 4, 4], "final_decision": "YES (→PROP-01)", "proposal_group": "PROP-01 轭铁结构与涂层优化"},
+            {"idea_id": "V2-FP-01", "scores": [4, 4, 5, 4, 4], "final_decision": "YES (→PROP-01)", "proposal_group": "PROP-01 轭铁结构与涂层优化"},
             {"idea_id": "V2-ECRS-01", "scores": [3, 5, 5, 5, 5], "final_decision": "YES (→PROP-02)", "proposal_group": "PROP-02 取消C区隐蔽Logo"},
             {"idea_id": "V2-MP-01", "scores": [3, 3, 5, 4, 4], "final_decision": "YES (→PROP-03)", "proposal_group": "PROP-03 阀体非承压压铸排布优化", "mutex_group": "MUTEX-SINGLE-ONLY"},
         ],
@@ -429,7 +429,7 @@ def test_v2_t4_undeclared_host_dangling_ref_and_retry_dedupe() -> None:
 
     # 2. Check DANGLING_DROPPED_PROP_REF blocks when FM mentions auto-dropped PROP-02
     bad_p4 = copy.deepcopy(p4_data)
-    bad_p4["evaluations"][1]["scores"] = [2, 3, 3, 3, 3]  # <3.50 -> auto DROP PROP-02
+    bad_p4["evaluations"][1]["scores"] = [3, 3, 4, 4, 1]  # <3.50 (3*0.3+3*0.25+4*0.20+4*0.15+1*0.1=3.15) -> auto DROP PROP-02
     bad_p4["fmea_rows"][0]["vave_risk_req"] = "协同PROP-02一起验证"
     bad_p4_in = os.path.join(run_dir, "P4", "_bad_dangling_p4.json")
     with open(bad_p4_in, "w", encoding="utf-8") as fp:

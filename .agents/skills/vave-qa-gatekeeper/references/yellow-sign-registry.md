@@ -1,4 +1,4 @@
-# 标准化诚实黄签字典（15 项全覆盖）
+# 标准化诚实黄签字典（18 项全覆盖）
 
 凡无实测依据、无供应商定点核价、或属 AI/几何近似推算的中间与最终结论，必须显式保留对应黄签，摘除前严禁宣称闭环：
 
@@ -18,4 +18,7 @@
 | `YS_HOLE_COUNT_UNSPECIFIED` | 冲压孔数未公开按0保守估算 | 冲压自制件在 `COST_L2/L3/MIXED` 模式下未披露 `hole_count`，按 `0` 增量保守测算 | 禁宣称已核算冲孔复杂度加工增量 | P0 / P1 / P4 / P5 | RD/ME 补齐真实 `hole_count` |
 | `YS_GENERIC_SUBASSY_RATE` | 多层通用子组件组装费率 | `L2..L(n-1)` 非叶中间子组件未提供实价且不在专用总成字典，按 `assembly_generic` 估算 | 禁宣称已获取精确子组件组装工时实价 | P1 / P4 / P5 | 补充子组件工序实价或 IE 标准工时 |
 | `YS_ESTIMATED_BC_INVESTMENT` | B+C投入为工程预估值-待正式核价 | 提案工装/模具(B)或试验验证(C)投入 `>0` 且 `bc_cost_grade != QUOTED_VENDOR` | 禁将工程类比预估 B+C 宣称为供应商/试验室正式合同报价 | P3 / P4 / P5 | 取得供应商 RFQ/模具厂或认可试验室正式报价单并改标 `QUOTED_VENDOR` |
-| `YS_UNDECLARED_HOST_POST` | 主持岗位未显式声明(按CE默认) | P0 上下文未声明 `host_home_post` 而由系统回退默认 `CE` | 禁跳过独立第三方复核直接宣称主持岗位已合规签字 | P0 / P4 / P5 | 在输入上下文显式填报 `host_home_post`（若为 RD 须附 `GATE-03` 独立复核） |
+| `YS_UNDECLARED_HOST_POST` | 主持岗位未显式声明(锁定GATE-03) | P0 上下文未声明 `host_home_post`（保持 `None` 禁默认 CE） | 禁跳过独立第三方复核直接放行 `GO` | P0 / P4 / P5 | 在输入上下文显式填报 `host_home_post` 或提供真人工 `GATE-03` 独立复核凭据 |
+| `YS_GEOMETRY_PARAM_UNSPECIFIED` | 非冲压件次级几何参数缺省按0测算 | 注塑/压铸/机加/锻造等具备非零 `k_hole`/`k_thick` 系数的工艺缺 `hole_count` 或 `thickness_mm` | 禁宣称已核算精确孔/壁厚复杂度增量 | P1 / P4 / P5 | 补齐真实 `hole_count` 与 `thickness_mm` |
+| `YS_COATING_CONTEXT_DEFAULT` | 未显式声明涂装场景按挂具1.0测算 | 存在表面涂装但未显式填报 `coating_context`，按 `STANDALONE_RACK (1.0)` 保守计算 | 禁宣称已按整车/BIW 实际涂装产线分摊系数核定 | P1 / P4 / P5 | 在上下文卡或BOM行显式填报 `coating_context` |
+| `YS_FX_RATE_ASSUMED` | 采用默认汇率而非当期核定汇率 | P4/P5 出现美元等外币换算但输入未显式传入 `fx_usd_cny` | 禁宣称已按财务锁汇汇率核算人民币 | P4 / P5 | 在上下文或参数显式传入当期财务锁汇 `fx_usd_cny` |

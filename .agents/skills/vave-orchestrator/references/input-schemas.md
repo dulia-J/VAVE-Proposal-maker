@@ -87,15 +87,16 @@
           "derived_from_reasoning_id": "FP-R1",
           "bom_feature_anchor": "process=...; material=...",
           "offsetting_cost_risk": "必须明确声明伴随增本与对冲风险",
+          "offsetting_cost_pct": 0.0,
           "tooling_b_cny": 0.0,
           "validation_c_cny": 0.0,
-          "bc_cost_grade": "ESTIMATED_ENGINEERING|QUOTED_VENDOR|ZERO_INVESTMENT",
-          "bc_cost_source": "B+C正式报价编号/供应商名称或工程类比估算依据",
+          "bc_cost_grade": "ESTIMATED_ENGINEERING|QUOTED_VENDOR|ZERO_INVESTMENT (必填)",
+          "bc_cost_source": "B+C正式报价编号/供应商名称或工程类比/零投资工艺依据 (必填)",
           "lead_time_months": 3.0,
-          "currency": "CNY",
+          "currency": "CNY|USD|EUR|JPY",
           "description": "...",
           "estimated_saving_pct": 0.03,
-          "saving_derivation": "CALC:0.10*CI(CMP-XXX-01)",
+          "saving_derivation": "CALC:0.10*CI(CMP-XXX-01) (仅精确件号)",
           "overlap_cluster_id": "STANDALONE|CLUS-XX|MUTEX-XX",
           "evidence_source": "SOP:SOP-I1#2"
         }
@@ -110,7 +111,8 @@
   - **`P3-3`**：`reasoning_id`, `dimension`, `baseline_spec`, `benchmark_a_spec`, `benchmark_route_action` (`DIRECT_ADOPT|ADAPT|AVOID`), `teardown_verified` (`bool`)
   - **`P3-4`**：`reasoning_id`, `scan_part_no`, `q1_motion` (`Y|N`), `q2_diff_material` (`Y|N`), `q3_service` (`Y|N`), `q4_reg_boundary` (`Y|N`), `ecrs_action` (`E|C|R|S`), `rationale`
   - **`P3-5`**：`reasoning_id`, `current_spec`, `candidate_spec`, `dict_rate_delta`, `boundary_limits`, `mandatory_dv_pv_gate`
-- **豁免页 (`status == "WAIVED"`)**：须含 `waiver_reason`（>=10 字）、非空 `checked_against_fast_nodes`，且 `ideas` 为空列表 `[]`。
+- **豁免页 (`status == "WAIVED"`)**：最多允许 `<= 2` 页；须含 `waiver_reason`（>=10 字）、非空 `checked_against_fast_nodes`，且 `ideas` 为空列表 `[]`。
+- **材料切换方向与机理校验**：低单价基材切高单价材料（如铸铁->铝）不得无量化 `offsetting_cost_pct > 0` 与减法/`COST_DELTA` 推导宣称正降本；安全关键件禁用 `#31 多孔` 原理；`P3-4` `ecrs_action=E` 禁用于 `Q1..Q4` 含 `Y` 的件，`C` 禁用于 `q1_motion=Y`。
 
 ---
 

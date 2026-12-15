@@ -30,27 +30,23 @@ BATCH_COATING_FAMILIES: Dict[str, str] = {
     "阳极氧化": "ANODIZE",
 }
 
-BIW_AUTO_KEYWORDS = ("BIW", "白车身", "车身", "衣帽架", "PACKAGE TRAY", "地板", "侧围", "横梁", "纵梁")
-
-
-def _resolve_coating_context(l1: Dict[str, Any], ctx: Dict[str, Any]) -> tuple[str, str]:
-    explicit = (l1.get("coating_context") or ctx.get("coating_context") or "").strip().upper()
-    if explicit in COST_DICT["coating_context_factors"]:
+def _resolve_coating_context(l1: Dict[str, Any], ctx: Dict[str, Any], yellow_signs: List[str], warnings: List[str]) -> tuple[str, str]:
+    explicit_l1 = (l1.get("coating_context") or "").strip().upper()
+    explicit_ctx = (ctx.get("coating_context") or "").strip().upper()
+    explicit = explicit_l1 or explicit_ctx
+    if explicit:
+        if explicit not in COST_DICT["coating_context_factors"]:
+            raise ValueError(f"UNKNOWN_COATING_CONTEXT: 非法涂装场景 '{explicit}'，仅支持 STANDALONE_RACK / BIW_IMMERSION")
         return explicit, "EXPLICIT_CONFIG"
-    if l1.get("process_family") == "welding" and l1.get("finish_intent") in ("电泳", "电泳黑"):
-        txt = " ".join([
-            str(l1.get("module", "") or ""),
-            str(l1.get("part_name", "") or ""),
-            str(l1.get("note", "") or ""),
-            str(ctx.get("target_object", "") or ""),
-        ]).upper()
-        if any(kw in txt for kw in BIW_AUTO_KEYWORDS):
-            return "BIW_IMMERSION", "AUTO_BIW_WELDED_ASSY"
+    if l1.get("finish_intent") and l1.get("finish_intent") != "无":
+        if "YS_COATING_CONTEXT_DEFAULT" not in yellow_signs:
+            yellow_signs.append("YS_COATING_CONTEXT_DEFAULT")
+        warnings.append("COATING_CONTEXT_DEFAULTED: 未显式声明 coating_context，按 STANDALONE_RACK (1.00) 保守测算")
     return "STANDALONE_RACK", "DEFAULT_STANDALONE_RACK"
 
 
 def _extract_cbd_split(item: Dict[str, Any], qty: float, yellow_signs: List[str]) -> tuple[float, float, float, float, bool]:
-    """解析实价行可选 CBD 分项 (mat/proc/finish)；无拆项时归入 bop_or_assy 并按需挂黄签。"""
+    """解析实价行可选 CBD 分项 (mat/proc/finish)；若明细与总价矛盾 >1% 立即阻断，无拆项时归入 bop_or_assy 并按需挂黄签。"""
     u_cost = float(item["unit_cost_cny"])
     m_u = item.get("mat_cost_cny")
     p_u = item.get("proc_cost_cny")
@@ -59,11 +55,17 @@ def _extract_cbd_split(item: Dict[str, Any], qty: float, yellow_signs: List[str]
         m_v = float(m_u or 0.0)
         p_v = float(p_u or 0.0)
         f_v = float(f_u or 0.0)
-        if m_u is not None and p_u is not None and abs((m_v + p_v + f_v) - u_cost) <= max(0.01 * u_cost, 1e-4):
+        if m_u is not None and p_u is not None:
+            if abs((m_v + p_v + f_v) - u_cost) > max(0.01 * u_cost, 1e-4):
+                raise ValueError(
+                    f"CBD_SUM_MISMATCH: {item.get('part_no')} 实价 {u_cost} 与 CBD 分项之和 {m_v + p_v + f_v:.4f} 偏差超 1%，严禁静默丢弃"
+                )
             return round(m_v * qty, 6), round(p_v * qty, 6), round(f_v * qty, 6), 0.0, True
         if f_u is not None and 0.0 < f_v < u_cost:
             rem = max(0.0, u_cost - f_v)
             return 0.0, 0.0, round(f_v * qty, 6), round(rem * qty, 6), True
+        if f_u is not None and f_v >= u_cost:
+            raise ValueError(f"CBD_SUM_MISMATCH: {item.get('part_no')} finish_cost_cny={f_v} >= unit_cost_cny={u_cost}")
 
     if item.get("make_or_buy") == "自制件" and item.get("finish_intent") and item.get("finish_intent") != "无":
         if "YS_ESTIMATED_COST_SPLIT" not in yellow_signs:
@@ -91,8 +93,9 @@ def run_p1(run_dir: str) -> Dict[str, Any]:
 
     lines: List[Dict[str, Any]] = []
     yellow_signs = list(p0.get("yellow_signs", []))
+    warnings: List[str] = []
     p0_ctx = p0.get("context", {})
-    coating_ctx, coating_ctx_src = _resolve_coating_context(l1, p0_ctx)
+    coating_ctx, coating_ctx_src = _resolve_coating_context(l1, p0_ctx, yellow_signs, warnings)
     coating_factor, coating_dict_ref = COST_DICT["coating_context_factors"][coating_ctx]
 
     l1_fin = l1.get("finish_intent") or ""
@@ -194,15 +197,22 @@ def run_p1(run_dir: str) -> Dict[str, Any]:
         if lp.get("tooling_cost_cny") is not None and float(lp["tooling_cost_cny"]) > 0:
             q_vol = float(p0_ctx.get("annual_volume_q") or 0.0)
             life_l = float(p0_ctx.get("remaining_life_l") or 0.0)
-            if q_vol > 0 and life_l > 0:
-                tooling_amort = float(lp["tooling_cost_cny"]) / (q_vol * life_l)
-                proc_cost += tooling_amort
+            if q_vol <= 0 or life_l <= 0:
+                raise ValueError(f"INVALID_TOOLING_AMORTIZATION_CONTEXT: {lp['part_no']} 含模具费用但年产量Q或生命周期L无效")
+            tooling_amort = float(lp["tooling_cost_cny"]) / (q_vol * life_l)
+            proc_cost += tooling_amort
 
         hole_note = ""
         if proc_key in ("stamping", "stamping_overmold") and lp["hole_count"] is None:
             if "YS_HOLE_COUNT_UNSPECIFIED" not in yellow_signs:
                 yellow_signs.append("YS_HOLE_COUNT_UNSPECIFIED")
             hole_note = "; hole_count未公开按0保守估算(YS_HOLE_COUNT_UNSPECIFIED)"
+            warnings.append(f"GEOMETRY_DEFAULT:{lp['part_no']} 冲压hole_count缺失按0保守估算")
+        elif (k_hole > 0 and lp["hole_count"] is None) or (k_thick > 0 and lp["thickness_mm"] is None):
+            if "YS_GEOMETRY_PARAM_UNSPECIFIED" not in yellow_signs:
+                yellow_signs.append("YS_GEOMETRY_PARAM_UNSPECIFIED")
+            hole_note = "; 次级几何参数(hole_count/thickness_mm)未填按0保守估算(YS_GEOMETRY_PARAM_UNSPECIFIED)"
+            warnings.append(f"GEOMETRY_DEFAULT:{lp['part_no']}({proc_key}) 缺hole_count/thickness_mm按0保守估算")
 
         fin_cost = 0.0
         fin_note = ""
@@ -264,14 +274,13 @@ def run_p1(run_dir: str) -> Dict[str, Any]:
                     q_basis = "DIRECT_QUOTE"
                 elif direct_only:
                     continue
-                elif sub["part_no"] in COST_DICT["assembly"]:
-                    sub_fee = COST_DICT["assembly"][sub["part_no"]] * sub_qty
-                    ev_sub = f"DICT:assembly.{sub['part_no']}; {sub['evidence_source']}"
-                    note_sub = f"L{sub['bom_level']}子组件组装费(防重复算材料)"
-                    q_basis = "FOUR_SEGMENT_EST"
                 else:
-                    proc_k = sub.get("process_family") or "assembly"
-                    base_sub = COST_DICT["assembly_generic"].get(proc_k, COST_DICT["assembly_generic"]["default"])
+                    proc_k = (sub.get("process_family") or "assembly").strip()
+                    if proc_k not in COST_DICT["assembly_generic"]:
+                        raise ValueError(
+                            f"UNKNOWN_SUBASSY_PROCESS: 子组件 {sub['part_no']} 主工艺 '{proc_k}' 未录入 assembly_generic 字典，严禁静默兜底"
+                        )
+                    base_sub = COST_DICT["assembly_generic"][proc_k]
                     w_cnt = sub.get("weld_count") or 0.0
                     sub_fee = (base_sub + w_cnt * COST_DICT["assembly"]["spot_weld_unit"]) * sub_qty
                     ev_sub = f"DICT:assembly_generic.{proc_k}; {sub['evidence_source']}"
@@ -328,29 +337,7 @@ def run_p1(run_dir: str) -> Dict[str, Any]:
                 "note": "总成实价装焊/EOL工序",
             })
         elif not direct_only:
-            if l1["part_no"] in COST_DICT["assembly"]:
-                eol_fee = COST_DICT["assembly"][l1["part_no"]] * l1_qty
-                lines.append({
-                    "part_no": f"PROC-{l1['part_no']}-EOL",
-                    "part_name": f"{l1['part_name']}合装与EOL全检",
-                    "l2_sub_id": "L1-EOL",
-                    "bom_level": 1,
-                    "category": "总成工序",
-                    "qty": l1_qty,
-                    "qty_per_parent": l1_qty_p,
-                    "cumulative_qty": l1_qty,
-                    "safety_reg_flag": l1["safety_reg_flag"],
-                    "visibility_zone": l1["visibility_zone"],
-                    "mat_cost": 0.0,
-                    "proc_cost": 0.0,
-                    "finish_cost": 0.0,
-                    "bop_or_assy": round(eol_fee, 6),
-                    "est_index": round(eol_fee, 6),
-                    "quote_basis": "FOUR_SEGMENT_EST",
-                    "evidence_source": f"DICT:assembly.{l1['part_no']}; {l1['evidence_source']}",
-                    "note": "总成合装+EOL全检",
-                })
-            elif welds > 0 or l1["process_family"] in ("welding", "assembly", "wire_harness", "electronic_assy"):
+            if welds > 0 or l1["process_family"] in ("welding", "assembly", "assembly_mech", "assembly_elec", "assembly_eol", "wire_harness", "electronic_assy"):
                 base_fee = COST_DICT["assembly"]["assy_eol_base"]
                 w_fee = (welds * COST_DICT["assembly"]["spot_weld_unit"] + base_fee) * l1_qty
                 lines.append({
@@ -375,8 +362,10 @@ def run_p1(run_dir: str) -> Dict[str, Any]:
                 })
 
         for fin_name, fin_area in dedup_finish_areas.items():
-            if fin_area <= 0 or fin_name not in COST_DICT["finish"]:
+            if fin_area <= 0:
                 continue
+            if fin_name not in COST_DICT["finish"]:
+                raise ValueError(f"UNKNOWN_FINISH_INTENT: 总成去重表面处理 '{fin_name}' 未录入字典")
             fam_code = BATCH_COATING_FAMILIES.get(fin_name, "COAT")
             base_rate = COST_DICT["finish"][fin_name]
             eff_factor = coating_factor if fam_code == "ED" else 1.0
@@ -465,6 +454,10 @@ def run_p1(run_dir: str) -> Dict[str, Any]:
         est_sum = sum(x["est_index"] for x in lines)
         direct_sum = sum(x["est_index"] for x in lines if x.get("quote_basis") == "DIRECT_QUOTE")
         rem_est_sum = sum(x["est_index"] for x in lines if x.get("quote_basis") != "DIRECT_QUOTE")
+        if anchor is not None and direct_sum > float(anchor) + max(0.5, 0.005 * float(anchor)):
+            raise ValueError(
+                f"MIXED_DIRECT_QUOTE_EXCEEDS_ANCHOR: COST_L1_MIXED 实价叶件小计 {direct_sum:.2f} 已超过总成锚点 {float(anchor):.2f}，无法在无总价重构下归一化剩余估算件！"
+            )
         for x in lines:
             ci = x["est_index"] / est_sum if est_sum else 0.0
             x["ci_share"] = round(ci, 8)
@@ -475,6 +468,7 @@ def run_p1(run_dir: str) -> Dict[str, Any]:
                 x["effective_cost_cny"] = round(rem_anchor * (x["est_index"] / rem_est_sum), 4)
             else:
                 x["effective_cost_cny"] = round(x["est_index"], 4)
+                warnings.append(f"COST_L1_MIXED_UNSCALED:{x['part_no']} 无剩余总成锚点，暂按原始估算参考指数记账")
 
     else:
         for lp in leaves:
@@ -506,6 +500,7 @@ def run_p1(run_dir: str) -> Dict[str, Any]:
         "est_index_sum": round(est_sum, 6),
         "ci_sum": round(sum(x["ci_share"] for x in lines), 8),
         "yellow_signs": yellow_signs,
+        "warnings": list(dict.fromkeys(warnings)),
         "l2_summary": l2_summary,
         "lines": lines,
     }

@@ -240,11 +240,11 @@ def _build_clean_p2_payload() -> Dict[str, Any]:
         },
         "p2d": {
             "routing": [
-                {"fn_id": "F1", "fn_name": "承压并散热", "node_class": "PROTECT", "why_parent": "F-L1", "p3_route": "P3-5 工艺去冗余", "fmea_s_chain": "壳体爆裂漏液导致动力总成过热失控 -> S=9"},
-                {"fn_id": "F2", "fn_name": "导流并分流", "node_class": "LV-A", "why_parent": "F-L1", "p3_route": "P3-1 第一性原理 / P3-4 DFMA", "fmea_s_chain": "流量偏差导致热管理效率下降 -> S=5"},
-                {"fn_id": "F3", "fn_name": "密封", "node_class": "PROTECT", "why_parent": "F-L1", "p3_route": "PROTECT防线保护", "fmea_s_chain": "冷却液高压渗漏引发电路短路/过热 -> S=9"},
-                {"fn_id": "F4", "fn_name": "驱动", "node_class": "LV-B", "why_parent": "F-L1", "p3_route": "P3-3 对标 / P3-5 BOP优化", "fmea_s_chain": "步进定位卡滞引起模式切换失效 -> S=7"},
-                {"fn_id": "H1", "fn_name": "冗余涂装电泳", "node_class": "HARMFUL", "why_parent": "F1", "p3_route": "P3-2 TRIZ / P3-4 ECRS消除", "fmea_s_chain": "非必要电泳镀层增本无安全收益 -> S=3"},
+                {"fn_id": "F1", "fn_name": "承压并散热", "node_class": "① 主基本功能", "why_parent": "F-L1", "p3_route": "P3-5 工艺去冗余", "fmea_s_chain": "壳体爆裂漏液导致动力总成过热失控 -> S=9"},
+                {"fn_id": "F2", "fn_name": "导流并分流", "node_class": "② 辅助功能", "why_parent": "F-L1", "p3_route": "P3-1 第一性原理 / P3-4 DFMA", "fmea_s_chain": "流量偏差导致热管理效率下降 -> S=5"},
+                {"fn_id": "F3", "fn_name": "密封", "node_class": "③ 防护核心功能", "why_parent": "F-L1", "p3_route": "按P2c防线保护", "fmea_s_chain": "冷却液高压渗漏引发电路短路/过热 -> S=9"},
+                {"fn_id": "F4", "fn_name": "驱动", "node_class": "② 辅助功能", "why_parent": "F-L1", "p3_route": "P3-3 对标 / P3-5 BOP优化", "fmea_s_chain": "步进定位卡滞引起模式切换失效 -> S=7"},
+                {"fn_id": "H1", "fn_name": "冗余涂装电泳", "node_class": "⑤ 有害副作用", "why_parent": "F1", "p3_route": "P3-2 TRIZ / P3-4 ECRS消除", "fmea_s_chain": "非必要电泳镀层增本无安全收益 -> S=3"},
             ],
         },
     }
@@ -295,6 +295,8 @@ def _build_clean_p3_payload(fn_channels: Dict[str, str], ci_map: Dict[str, float
                         "offsetting_cost_risk": "一体双阶模具滑块增加4.5万元一次性模具投资与流阻标定风险",
                         "tooling_b_cny": 45000.0,
                         "validation_c_cny": 20000.0,
+                        "bc_cost_grade": "ESTIMATED_ENGINEERING",
+                        "bc_cost_source": "双阶注塑滑块改模与水阻标定类比估算",
                         "lead_time_months": 3.0,
                         "currency": "CNY",
                         "description": "将3片独立导流转子合并为一体式双阶滑阀转子结构(保留全部流道截面积)",
@@ -317,6 +319,8 @@ def _build_clean_p3_payload(fn_channels: Dict[str, str], ci_map: Dict[str, float
                         "offsetting_cost_risk": "局部筋位微调模具改费偏高但降本微弱，仅作<3.5分淘汰过滤验证",
                         "tooling_b_cny": 30000.0,
                         "validation_c_cny": 10000.0,
+                        "bc_cost_grade": "ESTIMATED_ENGINEERING",
+                        "bc_cost_source": "局部修模工程类比估算",
                         "lead_time_months": 4.0,
                         "currency": "CNY",
                         "description": "对分水转子局部加强筋微倒角修形（低收益边界测试例）",
@@ -353,6 +357,8 @@ def _build_clean_p3_payload(fn_channels: Dict[str, str], ci_map: Dict[str, float
                         "offsetting_cost_risk": "需增加一轮模流充型与720小时盐雾冷热冲击复验",
                         "tooling_b_cny": 15000.0,
                         "validation_c_cny": 18000.0,
+                        "bc_cost_grade": "ESTIMATED_ENGINEERING",
+                        "bc_cost_source": "压铸联模改模与盐雾冲击台架估算",
                         "lead_time_months": 2.0,
                         "currency": "CNY",
                         "description": "优化Al-ADC12壳体压铸浇道排溢与多腔联模节拍（保留全部壁厚与法兰硬点及电泳防护）",
@@ -376,6 +382,8 @@ def _build_clean_p3_payload(fn_channels: Dict[str, str], ci_map: Dict[str, float
                         "offsetting_cost_risk": "局部工装微调测试（用于验证无主推归宿的MERGE自动降级排除）",
                         "tooling_b_cny": 5000.0,
                         "validation_c_cny": 5000.0,
+                        "bc_cost_grade": "ESTIMATED_ENGINEERING",
+                        "bc_cost_source": "挂具工装微调类比估算",
                         "lead_time_months": 1.5,
                         "currency": "CNY",
                         "description": "优化非功能挂具遮蔽夹具排布角度（孤立MERGE测试例）",
@@ -434,6 +442,8 @@ def _build_clean_p3_payload(fn_channels: Dict[str, str], ci_map: Dict[str, float
                         "offsetting_cost_risk": "新增国产执行电机PPAP产线切替及台架标定验证费用",
                         "tooling_b_cny": 10000.0,
                         "validation_c_cny": 25000.0,
+                        "bc_cost_grade": "ESTIMATED_ENGINEERING",
+                        "bc_cost_source": "执行器PPAP导入与85/125C耐久试验估算",
                         "lead_time_months": 3.0,
                         "currency": "CNY",
                         "description": "保留12V端子接口定义不变，将步进执行电机单元切换为多平台共享国产车规总成",
@@ -461,6 +471,8 @@ def _build_clean_p3_payload(fn_channels: Dict[str, str], ci_map: Dict[str, float
                         "offsetting_cost_risk": "会导致爆破强度崩塌并取消安装硬点",
                         "tooling_b_cny": 80000.0,
                         "validation_c_cny": 50000.0,
+                        "bc_cost_grade": "ESTIMATED_ENGINEERING",
+                        "bc_cost_source": "反面红线测试废案工程类比占位",
                         "lead_time_months": 4.0,
                         "currency": "CNY",
                         "description": "【反面硬门禁测试例】不增加强筋直接将高压安全阀体壳体减薄并取消安装硬点",
@@ -489,8 +501,8 @@ def _build_clean_p4_payload(saving_map: Optional[Dict[str, float]] = None) -> Di
         "evaluations": [
             {"idea_id": "IDEA-FP-T1", "scores": [c_fp, 4, 4, 4, 5], "final_decision": "YES (→PROP-T1)", "proposal_group": "【L2架构级】三转子一体双阶集成方案", "offsetting_cost_risk": "增模具4.5万+台架2万"},
             {"idea_id": "IDEA-LOW-T1", "scores": [min(2, c_low + 1), 2, 2, 3, 2], "final_decision": "YES (→PROP-LOW)", "proposal_group": "低于3.5分强制过滤测试例", "offsetting_cost_risk": "收益极低"},
-            {"idea_id": "IDEA-TRIZ-T1", "scores": [c_triz, 4, 4, 4, 5], "final_decision": "YES (→PROP-T2)", "proposal_group": "压铸壳体模流联模节拍优化", "offsetting_cost_risk": "增720h盐雾冷热冲击验证"},
-            {"idea_id": "IDEA-MERGE-T1", "scores": [3, 4, 3, 4, 4], "final_decision": "MERGE (→PROP-DEAD)", "proposal_group": "合并指向被淘汰主方案的孤立MERGE例", "offsetting_cost_risk": "工装微调"},
+            {"idea_id": "IDEA-TRIZ-T1", "scores": [c_triz, 3, 5, 5, 5], "final_decision": "YES (→PROP-T2)", "proposal_group": "压铸壳体模流联模节拍优化", "offsetting_cost_risk": "增720h盐雾冷热冲击验证"},
+            {"idea_id": "IDEA-MERGE-T1", "scores": [2, 3, 4, 4, 4], "final_decision": "MERGE (→PROP-DEAD)", "proposal_group": "合并指向被淘汰主方案的孤立MERGE例", "offsetting_cost_risk": "工装微调"},
             {"idea_id": "IDEA-MPS-T2", "scores": [c_mps, 4, 4, 4, 4], "final_decision": "YES (→PROP-T3)", "proposal_group": "执行电机平台化国产替代方案", "offsetting_cost_risk": "增PPAP切替验证"},
             {"idea_id": "IDEA-RED-T1", "scores": [5, 5, 5, 5, 5], "final_decision": "SHOULD_BE_REJECTED", "proposal_group": "反面安全/硬点红线测试例", "offsetting_cost_risk": "严重安全违法"},
         ],
@@ -591,6 +603,8 @@ def _run_clean_e2e_through_p5(run_dir: str, final_dir: str) -> str:
         "fx_usd_cny": 6.7695,
         "independent_reviewer": "张独立",
         "independent_reviewer_dept": "CE",
+        "approval_ref": "ECR-2026-S4-001",
+        "approval_timestamp": "2026-12-15T12:00:00+08:00",
     })
     _run_py(os.path.join(P5_SCRIPTS_DIR, "p5_roi_decision.py"), ["--run-dir", run_dir, "--p5-input", p5_in])
     _run_py(os.path.join(QA_SCRIPTS_DIR, "qa_gate_runner.py"), ["--phase", "ALL", "--run-dir", run_dir, "--final-dir", final_dir])
@@ -686,6 +700,20 @@ def _assert_gate_failed_id(run_dir: str, phase: str, assertion_id: str) -> None:
     )
 
 
+def _sync_s4_clone_run_id(dst_dir: str, new_run_id: str) -> None:
+    st_p = os.path.join(dst_dir, "pipeline_state.json")
+    if os.path.isfile(st_p):
+        st = _load_json(st_p)
+        st["run_id"] = new_run_id
+        _dump_json(st_p, st)
+    for ph in ("P0", "P1", "P2", "P3", "P4", "P5"):
+        gp = os.path.join(dst_dir, ph, "gate_report.json")
+        if os.path.isfile(gp):
+            g = _load_json(gp)
+            g["run_id"] = new_run_id
+            _dump_json(gp, g)
+
+
 def test_s4_03_tc_fix_21(base_run_dir: str, base_final_dir: str) -> None:
     print("[TC-FIX-21] Sprint 4 独立 QA 与防污染深层阻断测试 ...")
 
@@ -694,6 +722,7 @@ def test_s4_03_tc_fix_21(base_run_dir: str, base_final_dir: str) -> None:
     if os.path.exists(tamper_run):
         shutil.rmtree(tamper_run)
     shutil.copytree(base_run_dir, tamper_run)
+    _sync_s4_clone_run_id(tamper_run, "s4_tamper_run")
     p0_gate_path = os.path.join(tamper_run, "P0", "gate_report.json")
     g0 = _load_json(p0_gate_path)
     g0["artifact_hashes"] = {}
@@ -706,9 +735,10 @@ def test_s4_03_tc_fix_21(base_run_dir: str, base_final_dir: str) -> None:
 
     # 21b: 缺少必需工件哈希键必须阻断
     shutil.copytree(base_run_dir, tamper_run, dirs_exist_ok=True)
+    _sync_s4_clone_run_id(tamper_run, "s4_tamper_run")
     p1_gate_path = os.path.join(tamper_run, "P1", "gate_report.json")
     g1 = _load_json(p1_gate_path)
-    g1["artifact_hashes"].pop("p1_cost_baseline.md", None)
+    g1["artifact_hashes"].pop("P1/p1_cost_baseline.md", None)
     _dump_json(p1_gate_path, g1)
     try:
         verify_upstream_gate_integrity(tamper_run, "P1")
@@ -766,6 +796,7 @@ def test_s4_03_tc_fix_21(base_run_dir: str, base_final_dir: str) -> None:
     if os.path.exists(t_run_p0):
         shutil.rmtree(t_run_p0)
     shutil.copytree(base_run_dir, t_run_p0)
+    _sync_s4_clone_run_id(t_run_p0, "s4_t_p0")
     snap_path = os.path.join(t_run_p0, "P0", "input_snapshot.json")
     snap = _load_json(snap_path)
     snap["context_raw"]["rows"]["目标单件降本率"]["value"] = 0.99
@@ -778,6 +809,7 @@ def test_s4_03_tc_fix_21(base_run_dir: str, base_final_dir: str) -> None:
     if os.path.exists(t_run_p1):
         shutil.rmtree(t_run_p1)
     shutil.copytree(base_run_dir, t_run_p1)
+    _sync_s4_clone_run_id(t_run_p1, "s4_t_p1")
     p1_path = os.path.join(t_run_p1, "P1", "p1_cost_baseline.json")
     p1_tamper = _load_json(p1_path)
     p1_tamper["lines"][0]["mat_cost"] = round(float(p1_tamper["lines"][0]["mat_cost"]) + 5.0, 2)
@@ -786,6 +818,7 @@ def test_s4_03_tc_fix_21(base_run_dir: str, base_final_dir: str) -> None:
     _assert_gate_failed_id(t_run_p1, "P1", "QA-P1-09")
 
     shutil.copytree(base_run_dir, t_run_p1, dirs_exist_ok=True)
+    _sync_s4_clone_run_id(t_run_p1, "s4_t_p1")
     p1_tamper_qty = _load_json(p1_path)
     for it in p1_tamper_qty["lines"]:
         if it.get("part_no") == "CMP-THERM-ROTOR":
@@ -799,6 +832,7 @@ def test_s4_03_tc_fix_21(base_run_dir: str, base_final_dir: str) -> None:
     if os.path.exists(t_run_p2):
         shutil.rmtree(t_run_p2)
     shutil.copytree(base_run_dir, t_run_p2)
+    _sync_s4_clone_run_id(t_run_p2, "s4_t_p2")
     p2_in_path = os.path.join(t_run_p2, "P2", "p2_input.json")
     p2_in_tamper = _load_json(p2_in_path)
     for row in p2_in_tamper.get("p2c", {}).get("allocations", []):

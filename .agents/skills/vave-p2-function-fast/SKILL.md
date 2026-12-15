@@ -29,4 +29,4 @@ description: >-
    - `P2d`：建出 `Why-How-When` FAST 结构、`P3-1~P3-5` 剪断路由与 `Why → FMEA S` 映射链。
 2. **执行数学运算与守恒生成**：
    `python .agents/skills/vave-p2-function-fast/scripts/p2_value_math.py --run-dir outputs/audit_trail/<run_id> --p2-input <p2_input.json>`
-3. **P2 独立质检放行**：调用 `vave-qa-gatekeeper` 对 `P2` 进行互补误差 `=0`、传递环 `=0`、`RULE-2` 活公式与双池守恒 `=100%` 验签。
+3. **P2 独立质检放行**：必须由**独立只读 QA 子代理**运行 `vave-qa-gatekeeper` 对 `P2` 进行 ORG 门禁、互补误差 `=0`、传递环 `=0`、`RULE-2/3` 活公式与双池守恒 `=100%` 的独立重算及盲审验签。

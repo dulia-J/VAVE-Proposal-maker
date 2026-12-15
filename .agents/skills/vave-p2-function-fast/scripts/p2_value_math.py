@@ -103,9 +103,16 @@ def build_and_verify_matrix(upper_tri: List[List[int]], fn_ids: List[str]) -> Di
     }
 
 
+ALLOWED_DISCIPLINES = {"RD", "ME", "QE", "CE", "SALES"}
+
+
 def _infer_discipline(ex: Dict[str, Any]) -> str:
     explicit = str(ex.get("domain") or ex.get("discipline") or "").strip().upper()
     if explicit:
+        if explicit not in ALLOWED_DISCIPLINES:
+            raise ValueError(
+                f"UNKNOWN_EXPERT_DISCIPLINE: 专家 {ex.get('role')!r} 声明学科 '{explicit}' 非法，仅支持 {sorted(ALLOWED_DISCIPLINES)}"
+            )
         return explicit
     role_u = str(ex.get("role", "") or "").upper()
     if any(tok in role_u for tok in ("R1", "RD", "研发", "DESIGN")):
@@ -118,7 +125,9 @@ def _infer_discipline(ex: Dict[str, Any]) -> str:
         return "CE"
     if any(tok in role_u for tok in ("R5", "SALES", "VOC", "市场", "售后", "MARKET")):
         return "SALES"
-    return role_u or "UNKNOWN"
+    raise ValueError(
+        f"UNKNOWN_EXPERT_DISCIPLINE: 专家角色 {ex.get('role')!r} 无法识别标准专业领域 (RD/ME/QE/CE/SALES)，严禁静默算作独立学科"
+    )
 
 
 def _compute_pair_ranges(expert_mats: List[Dict[str, Any]], fn_ids: List[str]) -> Tuple[List[Dict[str, Any]], int]:
@@ -286,6 +295,10 @@ def run_p2(run_dir: str, p2_input_path: str) -> Dict[str, Any]:
     expert_results: List[Dict[str, Any]] = []
     round1_results: List[Dict[str, Any]] = []
     has_all_round1 = all(ex.get("round1_upper_triangle") is not None for ex in experts)
+    if not has_all_round1:
+        raise ValueError(
+            "P2B_ROUND1_MATRIX_MISSING: 所有专家均必须提供首轮独立矩阵 round1_upper_triangle，严禁缺失或仅填单轮最终矩阵"
+        )
 
     for ex, disc in zip(experts, disciplines):
         final_tri = ex.get("final_upper_triangle") or ex.get("upper_triangle")
@@ -493,14 +506,12 @@ def run_p2(run_dir: str, p2_input_path: str) -> Dict[str, Any]:
         cost_gap: Optional[float] = None
         save_val_ratio: Optional[float] = None
         if w_raw is not None:
-            if isinstance(w_raw, dict):
-                w_val = float(w_raw["worth_share"])
-                worth_basis = str(w_raw.get("worth_basis", "") or "").strip()
-                if not worth_basis:
-                    raise ValueError(f"P2C_WORTH_MISSING_BASIS: {fid} 标定了 worth_share 但缺少 worth_basis")
-            else:
-                w_val = float(w_raw)
-                worth_basis = "SOP:SAVE_Worth_Benchmark"
+            if not isinstance(w_raw, dict):
+                raise ValueError(f"P2C_WORTH_MISSING_BASIS: {fid} 的 worth_share 必须为含 worth_basis 的对象，禁止裸浮点跳过校准依据")
+            w_val = float(w_raw["worth_share"])
+            worth_basis = str(w_raw.get("worth_basis", "") or "").strip()
+            if not worth_basis:
+                raise ValueError(f"P2C_WORTH_MISSING_BASIS: {fid} 标定了 worth_share 但缺少 worth_basis")
             if w_val <= 0 or w_val > 1.0:
                 raise ValueError(f"P2C_WORTH_OUT_OF_RANGE: {fid} worth_share={w_val} 须在 (0, 1.0] 内")
             worth_share = round(w_val, 8)
@@ -610,6 +621,14 @@ def run_p2(run_dir: str, p2_input_path: str) -> Dict[str, Any]:
         if d.get("vi_anomaly")
     ]
     p2c_warnings = list(p2b_warnings)
+    if not any_worth_missing and scoring_pool_ids:
+        nec_worth_sum = sum(
+            float(d["worth_share"]) for d in fn_diag if d["fn_id"] in scoring_pool_ids and d.get("worth_share") is not None
+        )
+        if nec_worth_sum >= 0.999:
+            p2c_warnings.append(
+                f"WARN_SAVE_WORTH_SUM_NOT_LESS_THAN_1: 必要功能 Worth 之和={nec_worth_sum:.4f}>=1.0 违反 SAVE 最低必要成本理论"
+            )
     if vi_anomalies:
         p2c_warnings.append(f"WARN_EXTREME_VI_MISMATCH: 检测到 VI>5.0 极端失配功能 {vi_anomalies}")
 
@@ -664,12 +683,28 @@ def run_p2(run_dir: str, p2_input_path: str) -> Dict[str, Any]:
         if wp not in ("", "—", "-"):
             raise ValueError(f"P2D_ELIM_NOT_ISOLATED: ELIM 冗余功能 {fid} 应为无父孤岛(why_parent='—'), 实得 {wp!r}")
 
+    harmful_set = set(harmful_ids)
+    channel_tokens = ("LV-A", "LV-B", "PROTECT", "MONITOR", "ELIM")
     routing_rows = []
     for r in routing_in:
         fid = r["fn_id"]
         d = diag_by_fn.get(fid)
         entry = dict(r)
         if d:
+            decl_ch = str(r.get("channel") or "").strip().upper()
+            if decl_ch and decl_ch != d["channel"]:
+                raise ValueError(
+                    f"P2D_CHANNEL_CONFLICT: {fid} 在 p2d 声明通道 {decl_ch} 与 P2c 机算通道 {d['channel']} 冲突"
+                )
+            nc = str(r.get("node_class", "") or "").strip()
+            nc_upper = nc.upper()
+            for tok in channel_tokens:
+                if nc_upper.startswith(tok) and tok != d["channel"]:
+                    raise ValueError(
+                        f"P2D_CHANNEL_CONFLICT: {fid} node_class='{nc}' 指向通道 {tok}，与 P2c 机算 {d['channel']} 冲突"
+                    )
+            if "可消除" in nc and d["channel"] != "ELIM":
+                raise ValueError(f"P2D_CHANNEL_CONFLICT: {fid} 非ELIM功能禁标 node_class='{nc}'")
             entry["ci_total"] = d["ci_total"]
             entry["fi_avg"] = d["fi_avg"]
             entry["vi_func"] = d["vi_func"]
@@ -677,14 +712,16 @@ def run_p2(run_dir: str, p2_input_path: str) -> Dict[str, Any]:
             entry["top_driver_part"] = d["top_driver_part"]
             entry["worth_share"] = d.get("worth_share")
             entry["cost_gap"] = d.get("cost_gap")
-        else:
+        elif fid in harmful_set:
             entry["ci_total"] = None
             entry["fi_avg"] = None
             entry["vi_func"] = None
-            entry["channel"] = "TRIZ靶点"
+            entry["channel"] = "H*"
             entry["top_driver_part"] = r.get("carrier", "-")
             entry["worth_share"] = None
             entry["cost_gap"] = None
+        else:
+            raise ValueError(f"P2D_UNKNOWN_FN_ID: P2d 路由节点 {fid!r} 未在 P2a 功能或有害节点中定义")
         routing_rows.append(entry)
 
     p2d_out = {
@@ -805,12 +842,11 @@ def main() -> int:
     failed_org = [k for k, v in res["p2a"]["org_gates"].items() if v.get("status") != "PASS"]
     if failed_org:
         print(
-            f"WARN: P2 computed with ORG gate FAIL ({','.join(failed_org)}) "
-            f"FI_sum={res['p2b']['fi_sum']:.6f}, dual_pool={res['p2c']['dual_pool_conservation']:.6f} "
-            "(awaiting QA-P2 block)."
+            f"BLOCKED/FAIL: P2 ORG gate FAIL ({','.join(failed_org)}) "
+            f"FI_sum={res['p2b']['fi_sum']:.6f}, dual_pool={res['p2c']['dual_pool_conservation']:.6f}."
         )
-    else:
-        print(f"PASS: P2 computed FI_sum={res['p2b']['fi_sum']:.6f}, dual_pool={res['p2c']['dual_pool_conservation']:.6f}.")
+        return 2
+    print(f"PASS: P2 computed FI_sum={res['p2b']['fi_sum']:.6f}, dual_pool={res['p2c']['dual_pool_conservation']:.6f}.")
     return 0
 
 

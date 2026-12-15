@@ -63,13 +63,13 @@ SUMMARY_HEADERS = [
 ]
 
 USD_TOKEN_RE = re.compile(
-    r"(?<!原)(?<![A-Za-z0-9_])(?:USD\s*\$?\s*|US\$\s*|\$)\s*(\d+(?:,\d{3})*(?:\.\d+)?)",
+    r"(?<!原)(?<![A-Za-z0-9_])(?:USD\s*\$?\s*|US\$\s*|\$)\s*(\d+(?:,\d{3})*(?:\.\d+)?)(?:\s*\*\s*\d+(?:\.\d+)?)?",
     re.I,
 )
 
 
 def normalize_currency_to_cny(text: Any, fx_usd_cny: float = DEFAULT_FX_USD_CNY) -> str:
-    """将文本中的美元金额统一换算为 CNY 并保留原币种括号注释，避开 Excel 公式单元格引用($E$3)。"""
+    """将文本中的美元金额及内联汇率乘式统一换算为 CNY 并保留原币种注释，幂等且避免残留 *6.7695。"""
     raw_text = str(text if text is not None else "")
     if not raw_text or ("$" not in raw_text and "USD" not in raw_text.upper()):
         return raw_text
@@ -267,10 +267,7 @@ def link_fmeas_for_idea(row: Dict[str, Any], fmea_rows: List[Dict[str, Any]]) ->
         for tp in part_set:
             if not tp:
                 continue
-            if tp in carrier:
-                return True
-            tail = tp.split(".")[-1]
-            if len(tail) >= 4 and tail in carrier:
+            if re.search(rf"(?<![A-Za-z0-9_\-]){re.escape(tp)}(?![A-Za-z0-9_\-])", carrier) or tp in carrier:
                 return True
         return False
 
@@ -302,7 +299,7 @@ def extract_why_min_s(why_chain: str) -> Optional[int]:
 def compute_aiag_vda_ap(s_val: int, o_val: int, d_val: int) -> str:
     """纯粹按 AIAG-VDA 2019 DFMEA 官方 Action Priority (H/M/L) 查表，不受 RPN>=70 污染。"""
     if s_val >= 9:
-        if o_val >= 8:
+        if o_val >= 6:
             return "H"
         if o_val >= 4:
             return "H" if d_val >= 2 else "M"
@@ -325,6 +322,8 @@ def compute_aiag_vda_ap(s_val: int, o_val: int, d_val: int) -> str:
         if o_val >= 8:
             return "H" if d_val >= 5 else "M"
         if o_val >= 6:
+            if d_val >= 7:
+                return "H"
             return "M" if d_val >= 2 else "L"
         if o_val >= 4:
             return "M" if d_val >= 7 else "L"
@@ -406,16 +405,30 @@ def evaluate_stage1_redline(
             re.I,
         )
     ) and not explicit_unsafe_thin
-    if idea.get("uncompensated_safety_thinning") is True or (
-        hits_safety_part and (explicit_unsafe_thin or (thinning_hit and not has_comp and not non_load_only))
-    ):
+    if idea.get("uncompensated_safety_thinning") is True:
         return "REJECT", f"违反安全法规件零无补偿削弱红线(R-SAF-01): 涉及安全件 {sorted(t_parts & safety_parts)}"
+    cae_or_proof = bool(
+        idea.get("structural_equivalence_proof")
+        or re.search(
+            r"(CAE|FEA|仿真|刚度校核|疲劳校核|台架验证|结构校核|等效截面计算|stiffness\s+match|fe\s+analysis)",
+            desc,
+            re.I,
+        )
+    )
+    if hits_safety_part and (explicit_unsafe_thin or (thinning_hit and not non_load_only and not (has_comp and cae_or_proof))):
+        return "REJECT", f"违反安全法规件零无补偿削弱红线(R-SAF-01): 涉及安全件 {sorted(t_parts & safety_parts)}（须具备实质等刚度补强与CAE/校核证明）"
 
+    dyn_bolt_pats = re.findall(r"\d+\s*[×x*]\s*M\d+", context_redlines or "", re.I)
+    dyn_bolt_hit = any(
+        re.search(rf"(?:取消|移动|变更|更改|调整|remove|relocate|modify).{{0,16}}{re.escape(bp)}", desc, re.I)
+        for bp in dyn_bolt_pats
+    )
     if (
         idea.get("frozen_hardpoint_violation") is True
         or idea.get("envelope_interference") is True
+        or dyn_bolt_hit
         or re.search(
-            r"(取消|移动|变更|取消原|偏移|更改).*(3×M6|4×M10|冻结硬点|车身硬点|安装硬点|定位硬点|运动硬点|儿童座椅锚点|域控接口定义|转向柱硬点)",
+            r"(取消|移动|变更|取消原|偏移|更改).*(冻结硬点|车身硬点|安装硬点|定位硬点|运动硬点|安全锚点|接口定义|硬点)",
             desc,
         )
         or re.search(r"(包络超界|机械运动干涉|突破冻结边界)", desc)
@@ -436,13 +449,13 @@ def evaluate_stage1_redline(
     if (
         idea.get("regulation_violation") is True
         or re.search(
-            r"(取消IP65|取消IP67|取消IP6K9K|放弃碰撞|跳过GB15086|跳过ECE|跳过FMVSS|违反FMVSS|违反IIHS|违反ISO\s*26262|跳过EMC|违反EMC|取消EMC屏蔽|违反UL\s*94|取消阻燃|降低绝缘耐压|引发热失控|取消主散热|取消接地|取消防腐|省去电泳|取消安全锚点)",
+            r"(取消IP65|取消IP67|取消IP6K9K|放弃碰撞|跳过强制国标|跳过安全法规|跳过ECE|跳过FMVSS|违反FMVSS|违反IIHS|违反ISO\s*26262|跳过EMC|违反EMC|取消EMC屏蔽|违反UL\s*94|取消阻燃|降低绝缘耐压|引发热失控|取消主散热|取消接地|取消主防腐|取消安全锚点)",
             desc,
             re.I,
         )
         or re.search(
             r"(?:skip|waive|bypass|violate|omit|remove|cancel|drop|downgrade)\s+(?:[\w\-]+\s+){0,3}"
-            r"(?:FMVSS|ECE|GB\s*15086|ISO\s*26262|IIHS|NCAP|IP65|IP67|IP6K9K|UL\s*94|EMC|CISPR|crash\s+test|flame\s+retard\w*|insulation|grounding|thermal\s+runaway|corrosion\s+protection|e-?coat)",
+            r"(?:FMVSS|ECE|ISO\s*26262|IIHS|NCAP|IP65|IP67|IP6K9K|UL\s*94|EMC|CISPR|crash\s+test|flame\s+retard\w*|insulation|grounding|thermal\s+runaway|corrosion\s+protection|e-?coat)",
             desc,
             re.I,
         )
@@ -450,7 +463,7 @@ def evaluate_stage1_redline(
         return "REJECT", f"违反强制法规与质量底线(R-REG-01): {context_redlines}"
 
     # Dynamic redline code match from context card (CN + EN)
-    for std_code in re.findall(r"(?:GB|ECE|FMVSS|ISO|CISPR|UL)\s*[A-Z0-9\-]*\d+", context_redlines or "", re.I):
+    for std_code in re.findall(r"(?:GB/T|GB|ECE|FMVSS|ISO|CISPR|UL|SAE|QC/T)\s*[A-Z0-9\-]*\d+", context_redlines or "", re.I):
         compact = re.sub(r"\s+", r"\\s*", re.escape(std_code.strip()))
         if re.search(rf"(?:跳过|违反|取消|放弃|skip|waive|bypass|violate|omit|remove|cancel|drop)\s*{compact}", desc, re.I):
             return "REJECT", f"违反上下文卡指定强制标准({std_code}): {context_redlines}"
@@ -471,24 +484,75 @@ def _expected_cost_score_band(saving_pct: float) -> int:
     return 5
 
 
+def _expected_investment_score_band(
+    b_cny: float,
+    c_cny: float,
+    saving_pct: float,
+    cost_mode: str,
+    baseline_unit_cost_cny: Optional[float],
+    annual_volume_q: float,
+    max_payback_months: float,
+) -> Optional[int]:
+    """按 Track A 动态单方案回收期占比或零投资分档换算客观投资分 (1..5)。"""
+    bc = float(b_cny) + float(c_cny)
+    if bc <= 1e-6:
+        return 5
+    if cost_mode in TRACK_A_MODES and baseline_unit_cost_cny is not None and annual_volume_q > 0:
+        ann_sav = float(baseline_unit_cost_cny) * max(float(saving_pct), 0.0) * float(annual_volume_q)
+        if ann_sav <= 1e-6:
+            return 1
+        pb_m = bc / (ann_sav / 12.0)
+        ref_pb = max(float(max_payback_months or 12.0), 12.0)
+        if pb_m <= min(6.0, 0.35 * ref_pb):
+            return 5
+        if pb_m <= min(12.0, 0.65 * ref_pb):
+            return 4
+        if pb_m <= ref_pb:
+            return 3
+        if pb_m <= 1.5 * ref_pb:
+            return 2
+        return 1
+    return None
+
+
+def _expected_leadtime_score_band(lt_months: float) -> int:
+    """对照 SOP-E3#2.1 周期维度客观分档 (1..5)。"""
+    if lt_months <= 1.5:
+        return 5
+    if lt_months <= 3.0:
+        return 4
+    if lt_months <= 6.0:
+        return 3
+    if lt_months <= 9.0:
+        return 2
+    return 1
+
+
 def validate_scoring_anchors(
     row: Dict[str, Any],
     idea: Dict[str, Any],
     matched_fmeas: List[Dict[str, Any]],
+    cost_mode: str = "COST_L3",
+    baseline_unit_cost_cny: Optional[float] = None,
+    annual_volume_q: float = 0.0,
+    max_payback_months: float = 12.0,
 ) -> None:
     """
-    客观评分锚点防虚高校验 (ISS-P4-04 / TC-FIX-17)：
-    1) 降本得分与 P3 真实降幅严重矛盾（如 <=0% 却打 >=4 分，或与 SOP-E3 档位差 >2 档）阻断；
-    2) 关联未实测高危 FMEA (S>=9 或 AP=H 或 企标强控-H 且含 YS_NO_TEST_TRUTH) 时，风控得分严禁打满分 5/5。
+    收紧版五维客观评分锚点防虚高校验 (V3-T05):
+    1) 降本得分与 SOP-E3 档位差 <=1 档；
+    2) 关联未实测高危 FMEA (S>=9 或 AP=H 或 企标强控-H 且含 YS_NO_TEST_TRUTH) 时，风控得分严禁 >=4/5；
+    3) 投资维度按 Track A 单项静态回收期或 Track B 零投入边界校核 (差<=1 档)；
+    4) 周期维度按 lead_time_months 分档校核 (差<=1 档)；
+    5) DFMA 维度若新增工序/零件却无少件合并依据，严禁打满分 5/5。
     """
     iid = row["idea_id"]
     scores = row["scores"]
     sav = float(idea.get("estimated_saving_pct", 0.0) or 0.0)
     exp_cost = _expected_cost_score_band(sav)
-    if (sav <= 0.0 and scores[0] >= 4) or abs(scores[0] - exp_cost) > 2:
+    if (sav <= 0.0 and scores[0] >= 4) or abs(scores[0] - exp_cost) > 1:
         raise ValueError(
             f"SCORE_ANCHOR_VIOLATION: {iid} 降本维度打分={scores[0]} 与 P3 实际降幅 {sav*100:.2f}% "
-            f"(SOP-E3#2.1参考分={exp_cost}) 严重矛盾，严禁印象虚高打分！"
+            f"(SOP-E3#2.1参考分={exp_cost}) 偏差超 ±1 档，严禁印象虚高打分！"
         )
 
     high_unverified = [
@@ -501,10 +565,44 @@ def validate_scoring_anchors(
         )
         and "YS_NO_TEST_TRUTH" in str(fm.get("yellow_sign", ""))
     ]
-    if high_unverified and scores[1] >= 5:
+    if high_unverified and scores[1] >= 4:
         raise ValueError(
             f"SCORE_ANCHOR_VIOLATION: {iid} 关联未实测高危 FMEA {high_unverified} "
-            f"(含 S>=9 / AP-H / 企标强控 且挂 YS_NO_TEST_TRUTH)，风控维度严禁打满分 5/5！"
+            f"(含 S>=9 / AP-H / 企标强控 且挂 YS_NO_TEST_TRUTH)，风控维度严禁打 {scores[1]}/5（上限 3/5）！"
+        )
+
+    b_cny = float(row.get("tooling_b_cny") or idea.get("tooling_b_cny") or 0.0)
+    c_cny = float(row.get("validation_c_cny") or idea.get("validation_c_cny") or 0.0)
+    exp_inv = _expected_investment_score_band(
+        b_cny, c_cny, sav, cost_mode, baseline_unit_cost_cny, annual_volume_q, max_payback_months
+    )
+    if exp_inv is not None and abs(scores[2] - exp_inv) > 1:
+        raise ValueError(
+            f"SCORE_ANCHOR_VIOLATION: {iid} 投资维度打分={scores[2]} 与 B+C={b_cny+c_cny:,.0f} CNY "
+            f"(参考分={exp_inv}) 偏差超 ±1 档！"
+        )
+    if exp_inv is None and (b_cny + c_cny) >= 500000 and scores[2] >= 5:
+        raise ValueError(
+            f"SCORE_ANCHOR_VIOLATION: {iid} B+C 投入高达 {b_cny+c_cny:,.0f} CNY (Track B 缺单价依据)，投资维度严禁打满分 5/5！"
+        )
+
+    lt_raw = idea.get("lead_time_months")
+    if lt_raw is not None:
+        exp_lt = _expected_leadtime_score_band(float(lt_raw))
+        if abs(scores[3] - exp_lt) > 1:
+            raise ValueError(
+                f"SCORE_ANCHOR_VIOLATION: {iid} 周期维度打分={scores[3]} 与声明周期 {float(lt_raw):.1f} 月 "
+                f"(参考分={exp_lt}) 偏差超 ±1 档！"
+            )
+
+    desc_txt = f"{row.get('summary', '')} {idea.get('description', '')}"
+    if (
+        re.search(r"(?:新增|增加)(?:[\w\-]*)(?:工序|步骤|零件|紧固件|热处理|工装步骤)", desc_txt)
+        and not re.search(r"(?:合并|消除|取消|减少零件|一体化|少件化)", desc_txt)
+        and scores[4] >= 5
+    ):
+        raise ValueError(
+            f"SCORE_ANCHOR_VIOLATION: {iid} 方案涉及新增工序/零件且无少件合并，DFMA 维度严禁打满分 5/5！"
         )
 
 
@@ -762,8 +860,21 @@ def run_p4(
         fx_usd_cny = float(inp["fx_usd_cny"])
 
     weights = inp.get("weights", FROZEN_WEIGHTS)
-    if len(weights) != 5 or abs(sum(weights) - 1.0) > 1e-6:
-        raise ValueError(f"五维权重必须为5项且和=1.0, 实得 {weights}")
+    if len(weights) != 5 or any(abs(float(w) - fw) > 1e-6 for w, fw in zip(weights, FROZEN_WEIGHTS)):
+        raise ValueError(f"FROZEN_WEIGHTS_VIOLATION: 权重必须严格等于冻结标尺 {FROZEN_WEIGHTS}, 实得 {weights}")
+
+    ctx = p0.get("context", {})
+    annual_volume_q = float(ctx.get("annual_volume_q", 0.0) or 0.0)
+    max_payback_months = float(ctx.get("max_payback_months", 12.0) or 12.0)
+
+    def _uses_foreign_currency(obj: Any) -> bool:
+        blob = json.dumps(obj, ensure_ascii=False) if not isinstance(obj, str) else obj
+        return bool(USD_TOKEN_RE.search(blob)) or any(
+            str(it.get("currency", "CNY") or "CNY").strip().upper() != "CNY"
+            for it in p36.get("ideas", [])
+        )
+
+    fx_rate_assumed = _uses_foreign_currency({"p36": p36, "inp": inp}) and not bool(inp.get("fx_rate_verified"))
 
     l1_node = p0.get("target_group", {}).get("l1", {})
     component_name = str(l1_node.get("part_name") or p1["assembly_part_no"]).strip()
@@ -842,7 +953,10 @@ def run_p4(
                 uniq_parts.append(tp)
         comp_paths = [resolve_bom_path(tp) for tp in uniq_parts]
         pcode = extract_proposal_code(final_dec, ev_in.get("proposal_group", ""))
-        ys = sorted(set(idea.get("yellow_signs", []) + ev_in.get("yellow_signs", []) + ["YS_AI_PRELIMINARY_SCORE"]))
+        ys_set = set(idea.get("yellow_signs", [])) | set(ev_in.get("yellow_signs", [])) | {"YS_AI_PRELIMINARY_SCORE"}
+        if fx_rate_assumed:
+            ys_set.add("YS_FX_RATE_ASSUMED")
+        ys = sorted(ys_set)
         sav_pct = float(idea.get("estimated_saving_pct", 0.0) or 0.0)
         u_sav = round(baseline_unit_cost_cny * sav_pct, 2) if baseline_unit_cost_cny is not None else None
         off_risk = normalize_currency_to_cny(
@@ -912,7 +1026,24 @@ def run_p4(
         safety_policy_gate = compute_safety_policy_gate(s_val, o_val)
         eff_gate = compute_effective_gate_level(ap_level, safety_policy_gate)
         rpn_alert = "RPN>=70" if rpn >= 70 else "—"
-        ys = sorted(set(fm.get("yellow_signs", ["YS_NO_TEST_TRUTH"])))
+        has_test_ver = bool(fm.get("has_test_verification") is True and str(fm.get("test_verification_ref", "") or "").strip())
+        ys_set = set(fm.get("yellow_signs", []) or [])
+        if not has_test_ver:
+            ys_set.add("YS_NO_TEST_TRUTH")
+        ys = sorted(ys_set)
+        if s_val >= 9 and "YS_NO_TEST_TRUTH" in ys and o_val <= 2 and d_val <= 2:
+            raise ValueError(
+                f"FMEA_OPTIMISTIC_OD_GUARD: {fm['fmea_id']} ({fm['fn_id']}) S={s_val}>=9 且无实测背书(YS_NO_TEST_TRUTH)，"
+                f"禁止将 O={o_val}、D={d_val} 同时压低至 <=2 掩盖高风险！"
+            )
+        post_o = int(fm.get("post_O", o_val))
+        post_d = int(fm.get("post_D", d_val))
+        if "YS_NO_TEST_TRUTH" in ys and (post_o < o_val or post_d < d_val):
+            raise ValueError(
+                f"FMEA_UNVERIFIED_POST_DOWNGRADE: {fm['fmea_id']} 尚无实测背书(YS_NO_TEST_TRUTH)，"
+                f"严禁将控制后 post_O={post_o}/post_D={post_d} 下调低于改善前 {o_val}/{d_val}！"
+            )
+        post_ap = compute_aiag_vda_ap(s_val, post_o, post_d)
         fmea_rows.append({
             "fmea_id": fm["fmea_id"],
             "fn_id": fm["fn_id"],
@@ -925,6 +1056,13 @@ def run_p4(
             "S": s_val,
             "O": o_val,
             "D": d_val,
+            "pre_sod": f"{s_val}/{o_val}/{d_val}",
+            "pre_ap": ap_level,
+            "post_S": s_val,
+            "post_O": post_o,
+            "post_D": post_d,
+            "post_sod": f"{s_val}/{post_o}/{post_d}",
+            "post_ap": post_ap,
             "rpn": rpn,
             "rpn_alert": rpn_alert,
             "ap_level": ap_level,
@@ -943,11 +1081,16 @@ def run_p4(
         if row["stage1_gate"] != "PASS":
             continue
         idea_obj = ideas_by_id.get(row["idea_id"], {})
-        try:
-            matched_fms = link_fmeas_for_idea(row, fmea_rows)
-        except ValueError:
-            matched_fms = []
-        validate_scoring_anchors(row, idea_obj, matched_fms)
+        matched_fms = link_fmeas_for_idea(row, fmea_rows)
+        validate_scoring_anchors(
+            row=row,
+            idea=idea_obj,
+            matched_fmeas=matched_fms,
+            cost_mode=cost_mode,
+            baseline_unit_cost_cny=baseline_unit_cost_cny,
+            annual_volume_q=annual_volume_q,
+            max_payback_months=max_payback_months,
+        )
 
     # Two-pass shortlist gate: Pass 1 valid YES (>=3.50), Pass 2 anchored MERGE (>=3.00)
     valid_yes_props = {
@@ -1321,6 +1464,7 @@ def _enrich_proposals_for_human_view(
             else:
                 bc_prov = "【预估数据-待核价】工程类比预估（尚未取得供应商/试验室正式报价，立项前须正式核价）"
         bc_prov = normalize_currency_to_cny(bc_prov, fx_usd_cny)
+        bc_prov = re.sub(r"（尚未取得[^）]+）\s*（尚未取得[^）]+）", lambda m: m.group(0).split("）")[0] + "）", bc_prov)
         pr["unit_provenance_note"] = unit_note
         pr["bc_provenance_label"] = bc_prov
         pr["remark_text"] = f"{unit_note}\nB+C投入：{bc_prov}"
@@ -1463,7 +1607,7 @@ def export_final_xlsx(
                 c.fill = sub_fill if cc in (1, 6, 8, 10) else PatternFill("solid", fgColor="F9FAFC")
             c.alignment = Alignment(vertical="center", wrap_text=True, horizontal="center" if cc in (9, 11, 12) and rr == 2 else "left")
 
-    ws1["A5"] = "以下仅列示拟主推实施的降本提案包（按“提案包编号”关联《全量过程与证据溯源页》；“专家评审意见”列供评审专家填写，与工具流程无关）"
+    ws1["A5"] = "以下仅列示拟主推实施的降本提案包（按“提案包编号”关联《全量过程与证据溯源页》；组合净降幅按同零件乘法衰减去重；含AI初评YS_AI_PRELIMINARY_SCORE；“专家评审意见”列供评审专家填写）"
     ws1["A5"].font = bold_font
     ws1.merge_cells("A5:L5")
     ws1.row_dimensions[5].height = 22
@@ -1796,7 +1940,7 @@ def export_final_md(
         "## 一、管理层与工程人审汇总报告",
         f"- **最终评审结论**：**{dec_cn_map.get(raw_dec, raw_dec)}**{rev_txt}",
         f"- **商业前提**：年产量 `Q={ctx_p.get('annual_volume_q', 0):,.0f}` 台/年 ｜ 生命周期 `{ctx_p.get('remaining_life_l', 0)} 年` ｜ 目标降本率 `{float(ctx_p.get('target_saving_rate', 0.0))*100:.2f}%` ｜ 允许最长回收期 `{ctx_p.get('max_payback_months', 0)} 月`",
-        f"- **主推组合净降幅**：**`{pm.get('portfolio_net_saving_pct', 0.0)*100:.2f}%`**（共拟主推 **`{len(primary_proposals)}`** 个降本提案包）",
+        f"- **主推组合净降幅**：**`{pm.get('portfolio_net_saving_pct', 0.0)*100:.2f}%`**（共拟主推 **`{len(primary_proposals)}`** 个降本提案包；按同零件乘法衰减去重；AI初评见 `YS_AI_PRELIMINARY_SCORE`）",
         f"- **预估 B+C 一次性总投入**：**`{bc.get('total_investment_bc_cny', 0.0):,.2f} CNY`**"
         + ("（**注：含工程预估数据，立项前须完成供应商与试验室正式报价核实**）" if bc_grade_sum in ("ESTIMATED_ENGINEERING", "MIXED_QUOTED_ESTIMATED") else ""),
     ]

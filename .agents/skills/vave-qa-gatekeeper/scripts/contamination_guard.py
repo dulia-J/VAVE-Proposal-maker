@@ -40,67 +40,28 @@ PHASE_ARTIFACTS: Dict[str, List[str]] = {
     ],
 }
 
+PHASE_INPUT_FILES: Dict[str, List[str]] = {
+    "P2": ["p2_input.json", "_p2_input.json"],
+    "P3": ["p3_input.json", "_p3_input.json"],
+    "P4": ["p4_input.json", "_p4_input.json"],
+    "P5": ["p5_input.json", "_p5_input.json"],
+}
+
 PHASE_OPTIONAL_ARTIFACTS: Dict[str, List[str]] = {
     "P4": ["final_manifest.json"],
     "P5": ["target_gap_report.md"],
 }
 
-LATCH_FEATURE_ANCHORS: Dict[str, Tuple[str, ...]] = {
-    "护盖激光Logo": ("激光", "LOGO"),
-    "3×M6冻结硬点": ("3×M6", "3XM6"),
-    "12V直流闭锁电机": ("12V",),
-    "包胶降噪棘轮": ("包胶",),
-    "啮合棘爪": ("棘爪",),
-}
+FINGERPRINT_PATH = os.path.abspath(
+    os.path.join(os.path.dirname(__file__), "..", "references", "historical_fingerprints.json")
+)
 
-KNOWN_HISTORICAL_PARTS: Set[str] = {
-    "ASSY-ELATCH-01",
-    "SUB-LATCH-MECH-01",
-    "SUB-LATCH-ACT-01",
-    "SUB-LATCH-HSG-01",
-    "CMP-LATCH-FRAME-01",
-    "CMP-LATCH-CATCH-01",
-    "CMP-LATCH-PAWL-01",
-    "CMP-LATCH-LEVER-01",
-    "CMP-LATCH-PIN-01",
-    "CMP-LATCH-SPR-01",
-    "CMP-LATCH-WORM-01",
-    "CMP-LATCH-GEAR-01",
-    "CMP-LATCH-CAM-01",
-    "CMP-LATCH-ACT-BRKT-01",
-    "CMP-LATCH-HSG-BASE-01",
-    "CMP-LATCH-HSG-COV-01",
-    "CMP-LATCH-BUSBAR-01",
-    "CMP-LATCH-SEAL-01",
-    "BOP-LATCH-MOTOR-01",
-    "BOP-LATCH-SCR-01",
-    "BOP-LATCH-SW-01",
-    "BOP-LATCH-CONN-01",
-    "ASSY-ACCORD-FSUSP-01",
-    "CMP-FSUSP-KFRAME-01",
-    "CMP-FSUSP-UCA-01",
-    "CMP-FSUSP-LCA-01",
-    "CMP-FSUSP-KNUCKLE-01",
-    "CMP-FSUSP-STAB-01",
-    "K15081.50.1.5100",
-    "K15081.50.1.0306",
-    "K15081.50.1.0307",
-    "K15081.50.1.0308",
-    "K15081.50.1.0309",
-    "K15081.50.6.0305",
-    "ASSY-SEAT-BRKT-01",
-    "ASSY-DOOR-HINGE-01",
-    "ASSY-DOOR-LATCH-01",
-}
 
-LATCH_EXAMPLE_TERMS: List[str] = [
-    "电动门锁",
-    "啮合棘爪",
-    "包胶降噪棘轮",
-    "12V直流闭锁电机",
-    "护盖激光Logo",
-    "3×M6冻结硬点",
-]
+def _load_fingerprints() -> Dict[str, Any]:
+    if not os.path.isfile(FINGERPRINT_PATH):
+        raise FileNotFoundError(f"Missing historical_fingerprints.json at {FINGERPRINT_PATH}")
+    with open(FINGERPRINT_PATH, "r", encoding="utf-8") as fp:
+        return json.load(fp)
 
 AUDIT_PATH_RE = re.compile(r"audit_trail[\\/]+([^\s\"'`,;|\]\)]+)")
 
@@ -168,8 +129,51 @@ def collect_phase_artifact_hashes(run_dir: str, phase: str) -> Dict[str, str]:
     return hashes
 
 
+def collect_phase_input_hashes(run_dir: str, phase: str) -> Dict[str, str]:
+    hashes: Dict[str, str] = {}
+    for fname in PHASE_INPUT_FILES.get(phase, []):
+        rel_p = f"{phase}/{fname}"
+        abs_p = os.path.join(run_dir, phase, fname)
+        if os.path.isfile(abs_p):
+            hashes[rel_p] = compute_file_sha256(abs_p)
+    return hashes
+
+
+def collect_final_deliverable_hashes(run_dir: str, phase: str) -> Dict[str, str]:
+    hashes: Dict[str, str] = {}
+    if phase == "P4":
+        man_p = os.path.join(run_dir, "P4", "final_manifest.json")
+        if os.path.isfile(man_p):
+            with open(man_p, "r", encoding="utf-8") as fp:
+                deliv = json.load(fp).get("deliverables", {})
+            for k in ("xlsx", "md"):
+                p = deliv.get(k)
+                if p and os.path.isfile(p):
+                    hashes[os.path.basename(p)] = compute_file_sha256(p)
+    elif phase == "P5":
+        p5_p = os.path.join(run_dir, "P5", "p5_roi_decision.json")
+        if os.path.isfile(p5_p):
+            with open(p5_p, "r", encoding="utf-8") as fp:
+                deliv = json.load(fp).get("synced_final_deliverables", {})
+            for k in ("xlsx", "md"):
+                p = deliv.get(k) or deliv.get(f"{k}_path")
+                if p and os.path.isfile(p):
+                    hashes[os.path.basename(p)] = compute_file_sha256(p)
+    return hashes
+
+
 def verify_upstream_gate_integrity(run_dir: str, prev_phase: str) -> Dict[str, Any]:
-    """校验上一阶段 gate_report.json == PASS、run_id 一致且全部上游必备工件 SHA-256 存在且未被篡改。"""
+    """校验上一阶段 gate_report.json == PASS、run_id/input_sha256 一致、未触发熔断且全部上游必备工件 SHA-256 未被篡改。"""
+    state_p = os.path.join(run_dir, "pipeline_state.json")
+    st: Optional[Dict[str, Any]] = None
+    if os.path.isfile(state_p):
+        with open(state_p, "r", encoding="utf-8") as fp:
+            st = json.load(fp)
+        if st.get("status") in ("CIRCUIT_BREAKER_TRIPPED", "LOOP_CIRCUIT_BREAKER", "BLOCKED"):
+            raise RuntimeError(
+                f"CIRCUIT_BREAKER_LOCKED: pipeline_state.json 当前状态为 {st.get('status')}，严禁绕过熔断继续推进下游！"
+            )
+
     gp = os.path.join(run_dir, prev_phase, "gate_report.json")
     if not os.path.exists(gp):
         raise RuntimeError(f"BLOCKED: 缺少 {prev_phase}/gate_report.json，禁止跳步执行！")
@@ -179,9 +183,10 @@ def verify_upstream_gate_integrity(run_dir: str, prev_phase: str) -> Dict[str, A
         raise RuntimeError(f"BLOCKED: {prev_phase} 门禁为 {gate.get('status')}，禁止推进！")
 
     expected_run_id = os.path.basename(os.path.normpath(run_dir))
-    if gate.get("run_id") and gate.get("run_id") != expected_run_id:
+    gate_run_id = str(gate.get("run_id") or "").strip()
+    if not gate_run_id or gate_run_id != expected_run_id:
         raise RuntimeError(
-            f"CONTAMINATION_BLOCKED: {prev_phase}/gate_report.json 的 run_id={gate.get('run_id')} 与当前 {expected_run_id} 不符！"
+            f"INTEGRITY_VIOLATION: {prev_phase}/gate_report.json 的 run_id={gate.get('run_id')!r} 缺失或与 {expected_run_id!r} 不符！"
         )
 
     art_hashes = gate.get("artifact_hashes")
@@ -208,15 +213,47 @@ def verify_upstream_gate_integrity(run_dir: str, prev_phase: str) -> Dict[str, A
                 f"CONTAMINATION_BLOCKED: 上游已签发产物 {rel_p} 哈希不匹配（存在未验签草稿/被篡改），禁止流入下游！"
             )
 
-    state_p = os.path.join(run_dir, "pipeline_state.json")
-    if os.path.isfile(state_p) and gate.get("input_sha256"):
-        with open(state_p, "r", encoding="utf-8") as fp:
-            st = json.load(fp)
-        if st.get("input_sha256") and gate["input_sha256"] != st["input_sha256"]:
+    in_hashes = gate.get("upstream_input_hashes")
+    if isinstance(in_hashes, dict):
+        for rel_p, exp_hash in in_hashes.items():
+            abs_p = os.path.join(run_dir, rel_p.replace("/", os.sep))
+            if not os.path.isfile(abs_p) or compute_file_sha256(abs_p) != exp_hash:
+                raise RuntimeError(
+                    f"CONTAMINATION_BLOCKED: 上游输入 JSON {rel_p} 在 QA 验签后被篡改，禁止流入下游！"
+                )
+
+    gate_in_sha = str(gate.get("input_sha256") or "").strip()
+    if not gate_in_sha:
+        raise RuntimeError(
+            f"INTEGRITY_VIOLATION: {prev_phase}/gate_report.json 缺少 input_sha256，禁止跳过源输入锁定！"
+        )
+    snap_p = os.path.join(run_dir, "P0", "input_snapshot.json")
+    if os.path.isfile(snap_p):
+        with open(snap_p, "r", encoding="utf-8") as fp:
+            snap_sha = str(json.load(fp).get("input_sha256") or "").strip()
+        if not snap_sha or gate_in_sha != snap_sha:
             raise RuntimeError(
-                "CONTAMINATION_BLOCKED: 上游 gate_report.json 绑定的 input_sha256 与当前运行输入文件不一致！"
+                f"CONTAMINATION_BLOCKED: {prev_phase}/gate_report.json 的 input_sha256 与 P0/input_snapshot.json 不一致！"
+            )
+    if st is not None:
+        st_sha = str(st.get("input_sha256") or "").strip()
+        if not st_sha or gate_in_sha != st_sha:
+            raise RuntimeError(
+                "CONTAMINATION_BLOCKED: 上游 gate_report.json 绑定的 input_sha256 与 pipeline_state.json 不一致！"
             )
     return gate
+
+
+def verify_full_upstream_chain(run_dir: str, target_phase: str) -> List[Dict[str, Any]]:
+    """逐级校验从 P0 到 target_phase 前置所有已完成阶段的 gate 完整性，防跨级篡改。"""
+    order = ["P0", "P1", "P2", "P3", "P4", "P5"]
+    if target_phase not in order:
+        raise ValueError(f"Invalid target phase: {target_phase}")
+    idx = order.index(target_phase)
+    reports: List[Dict[str, Any]] = []
+    for ph in order[:idx]:
+        reports.append(verify_upstream_gate_integrity(run_dir, ph))
+    return reports
 
 
 def _token_present(text: str, token: str) -> bool:
@@ -265,8 +302,11 @@ def scan_contamination(
         ])
     current_header_text = " ".join(header_chunks)
 
-    # 1. Static known historical / example part numbers (excluding current BOM parts)
-    for hp in sorted(KNOWN_HISTORICAL_PARTS - current_parts):
+    fp_data = _load_fingerprints()
+    hist_parts: Set[str] = set(fp_data.get("historical_part_numbers", []))
+
+    # 1. Externalized historical / example part numbers (excluding current BOM parts)
+    for hp in sorted(hist_parts - current_parts):
         if _token_present(joined, hp):
             hits.append(f"[{phase}] 疑似混入历史示例件号: {hp}")
 
@@ -284,12 +324,10 @@ def scan_contamination(
                         sib_assy = str(json.load(fp).get("target_assembly", "") or "").strip()
                     if sib_assy and sib_assy not in current_parts and _token_present(joined, sib_assy):
                         hits.append(f"[{phase}] 疑似混入其他运行({sib})总成件号: {sib_assy}")
-                except Exception:
-                    pass
+                except Exception as exc:
+                    hits.append(f"[{phase}] 读取同级运行({sib}) P0 工件异常(严禁静默跳过): {exc}")
 
-    # 3. Domain-specific example terms & same-domain feature-anchored anti-plagiarism
-    is_latch_domain = ("门锁" in current_header_text) or ("LATCH" in current_header_text.upper())
-    is_legacy_elatch_template = "ASSY-ELATCH-01" in current_parts
+    # 3. Externalized domain fingerprint & feature-anchored anti-plagiarism
     source_blob_upper = " ".join([
         current_header_text,
         *[
@@ -297,18 +335,21 @@ def scan_contamination(
             for r in bom_rows
         ],
     ]).upper()
-    if not is_latch_domain:
-        for term in LATCH_EXAMPLE_TERMS:
-            if term in joined:
-                hits.append(f"[{phase}] 疑似混入门锁示例专属术语: {term}")
-        if "GB15086" not in current_header_text and "GB15086" in joined:
-            hits.append(f"[{phase}] 当前约束未含 GB15086，疑似混入门锁法规引用: GB15086")
-    elif not is_legacy_elatch_template:
-        for term, anchor_tokens in LATCH_FEATURE_ANCHORS.items():
-            if term in joined and not any(tok in source_blob_upper for tok in anchor_tokens):
-                hits.append(f"[{phase}] 同域新门锁项目源BOM/约束不含特征({anchor_tokens[0]})却混入示例术语: {term}")
-        if "GB15086" not in current_header_text and "GB15086" in joined:
-            hits.append(f"[{phase}] 当前门锁项目约束未含 GB15086，疑似混入示例法规引用: GB15086")
+    header_upper = current_header_text.upper()
+    for prof in fp_data.get("domain_profiles", []):
+        dom_kws = [str(k).upper() for k in prof.get("domain_keywords", [])]
+        in_domain = any(kw in header_upper for kw in dom_kws)
+        if not in_domain:
+            for term in prof.get("example_terms", []):
+                if term in joined:
+                    hits.append(f"[{phase}] 疑似混入示例领域({prof.get('domain_id')})专属术语: {term}")
+        else:
+            for term, anchor_tokens in (prof.get("feature_anchors") or {}).items():
+                if term in joined and not any(str(tok).upper() in source_blob_upper for tok in anchor_tokens):
+                    hits.append(f"[{phase}] 当前BOM/约束不含特征({anchor_tokens[0]})却疑似抄袭示例术语: {term}")
+        for btok in prof.get("context_bound_tokens", []):
+            if btok not in current_header_text and btok in joined:
+                hits.append(f"[{phase}] 当前约束未含 {btok}，疑似混入示例法规引用: {btok}")
 
     # 4. Cross-run audit_trail path leaks or legacy final deliverable reference
     audit_root = os.path.join(WORKSPACE_ROOT, "outputs", "audit_trail")
@@ -317,7 +358,8 @@ def scan_contamination(
         cand_p = os.path.normpath(os.path.join(audit_root, sub_norm))
         if not _is_subpath(cand_p, run_abs):
             hits.append(f"[{phase}] 产物引用了跨运行路径 audit_trail/{sub_norm}")
-    if "P4_Final_Evaluation_and_FMEA" in joined:
-        hits.append(f"[{phase}] 产物残存旧版交付文件名 P4_Final_Evaluation_and_FMEA")
+    for leg_tok in fp_data.get("legacy_deliverable_tokens", []):
+        if leg_tok in joined:
+            hits.append(f"[{phase}] 产物残存旧版交付文件名 {leg_tok}")
 
     return sorted(set(hits))

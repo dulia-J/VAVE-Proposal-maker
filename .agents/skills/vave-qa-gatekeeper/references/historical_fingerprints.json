@@ -1,0 +1,67 @@
+{
+  "_description": "外置历史示例BOM与典型案例污染指纹库（供 contamination_guard.py 与 QA 只读扫描加载，严禁写入生产计算逻辑）。",
+  "historical_part_numbers": [
+    "ASSY-ELATCH-01",
+    "SUB-LATCH-MECH-01",
+    "SUB-LATCH-ACT-01",
+    "SUB-LATCH-HSG-01",
+    "CMP-LATCH-FRAME-01",
+    "CMP-LATCH-CATCH-01",
+    "CMP-LATCH-PAWL-01",
+    "CMP-LATCH-LEVER-01",
+    "CMP-LATCH-PIN-01",
+    "CMP-LATCH-SPR-01",
+    "CMP-LATCH-WORM-01",
+    "CMP-LATCH-GEAR-01",
+    "CMP-LATCH-CAM-01",
+    "CMP-LATCH-ACT-BRKT-01",
+    "CMP-LATCH-HSG-BASE-01",
+    "CMP-LATCH-HSG-COV-01",
+    "CMP-LATCH-BUSBAR-01",
+    "CMP-LATCH-SEAL-01",
+    "BOP-LATCH-MOTOR-01",
+    "BOP-LATCH-SCR-01",
+    "BOP-LATCH-SW-01",
+    "BOP-LATCH-CONN-01",
+    "ASSY-ACCORD-FSUSP-01",
+    "CMP-FSUSP-KFRAME-01",
+    "CMP-FSUSP-UCA-01",
+    "CMP-FSUSP-LCA-01",
+    "CMP-FSUSP-KNUCKLE-01",
+    "CMP-FSUSP-STAB-01",
+    "K15081.50.1.5100",
+    "K15081.50.1.0306",
+    "K15081.50.1.0307",
+    "K15081.50.1.0308",
+    "K15081.50.1.0309",
+    "K15081.50.6.0305",
+    "ASSY-SEAT-BRKT-01",
+    "ASSY-DOOR-HINGE-01",
+    "ASSY-DOOR-LATCH-01"
+  ],
+  "domain_profiles": [
+    {
+      "domain_id": "DOOR_LATCH_EXAMPLE",
+      "domain_keywords": ["门锁", "LATCH"],
+      "example_terms": [
+        "电动门锁",
+        "啮合棘爪",
+        "包胶降噪棘轮",
+        "12V直流闭锁电机",
+        "护盖激光Logo",
+        "3×M6冻结硬点"
+      ],
+      "feature_anchors": {
+        "护盖激光Logo": ["激光", "LOGO"],
+        "3×M6冻结硬点": ["3×M6", "3XM6"],
+        "12V直流闭锁电机": ["12V"],
+        "包胶降噪棘轮": ["包胶"],
+        "啮合棘爪": ["棘爪"]
+      },
+      "context_bound_tokens": ["GB15086"]
+    }
+  ],
+  "legacy_deliverable_tokens": [
+    "P4_Final_Evaluation_and_FMEA"
+  ]
+}

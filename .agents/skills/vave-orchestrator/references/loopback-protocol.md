@@ -16,4 +16,4 @@
 
 ## 3. 状态锁定规则
 - `pipeline_state.py` 维护 `outputs/audit_trail/<run_id>/pipeline_state.json`。
-- 解锁任意阶段 `P(k)` 前，必须验证 `P(k-1)/gate_report.json` 的 `status == "PASS"`；人工或脚本不得跳过门禁强行推进。
+- 解锁任意阶段 `P(k)` 前，必须通过 `verify_full_upstream_chain()` 验证 `P0..P(k-1)` 全上游 `gate_report.json` 的 `status == "PASS"`、无熔断锁定（`CIRCUIT_BREAKER_TRIPPED` / `LOOP_CIRCUIT_BREAKER` / `BLOCKED`）且全链哈希未被篡改；任何人工、生产脚本或 `record-gate` 均不得绕过门禁或熔断强行推进。

@@ -40,9 +40,16 @@ def _now_iso() -> str:
 
 
 def _cluster_key(idea: Dict[str, Any]) -> str:
+    explicit_grp = str(idea.get("mutex_group", "") or "").strip()
+    if explicit_grp:
+        return explicit_grp.upper()
     raw = str(idea.get("overlap_cluster_id", "") or "").strip()
     if raw in ("", "STANDALONE", "-", "—"):
         return str(idea.get("idea_id", "")).strip()
+    up = raw.upper()
+    parts = up.split("-")
+    if up.startswith("MUTEX-") and len(parts) >= 3:
+        return "-".join(parts[:2])
     return raw
 
 
@@ -80,6 +87,60 @@ def _compute_subtree_lines(
     return [ln for ln in p1_lines if ln["part_no"] in desc or ln.get("l2_sub_id") == tp]
 
 
+_PART_DERIV_RE = re.compile(
+    r"\b(CI|MAT_CI|PROC_CI|FINISH_CI|BOP_CI|MAT_RATIO|PROC_RATIO|FINISH_RATIO)\s*\(\s*([^()\"'=]+?)(?:=[^()]*)?\s*\)"
+)
+
+
+def _allocate_saving_by_part(
+    idea: Dict[str, Any],
+    sub_lines: Dict[str, float],
+    p1: Dict[str, Any],
+    snapshot: Dict[str, Any],
+) -> Dict[str, float]:
+    """根据 P3 saving_derivation CALC 算式精确分配同一创意在多个目标零件上的降幅权重，避免均值平摊。"""
+    sav = float(idea.get("estimated_saving_pct", 0.0) or 0.0)
+    cap_ci = sum(sub_lines.values())
+    if cap_ci <= 1e-12 or not sub_lines:
+        return {}
+    if len(sub_lines) == 1:
+        only_p = next(iter(sub_lines))
+        return {only_p: min(1.0, sav / cap_ci)}
+
+    deriv = str(idea.get("saving_derivation", "") or "").strip()
+    tokens = [m.group(2).strip() for m in _PART_DERIV_RE.finditer(deriv)]
+    if len(set(tokens)) >= 2:
+        part_weights: Dict[str, float] = {}
+        # Match coefficient preceding each function token if additive, else weight by referenced token sub_lines ci
+        p1_by_no = {x["part_no"]: x for x in p1.get("lines", [])}
+        for m in _PART_DERIV_RE.finditer(deriv):
+            tok = m.group(2).strip()
+            tok_lines = _compute_subtree_lines(tok, p1, snapshot)
+            if not tok_lines:
+                continue
+            prefix = deriv[: m.start()]
+            coef_m = re.search(r"(\d+(?:\.\d+)?)\s*\*\s*$", prefix)
+            coef = float(coef_m.group(1)) if coef_m else 1.0
+            for ln in tok_lines:
+                pno = ln["part_no"]
+                if pno in sub_lines:
+                    part_weights[pno] = part_weights.get(pno, 0.0) + coef * float(ln["ci_share"])
+        w_sum = sum(part_weights.values())
+        if w_sum > 1e-12:
+            res: Dict[str, float] = {}
+            for pno, ci_v in sub_lines.items():
+                if ci_v <= 1e-12:
+                    continue
+                share = (part_weights.get(pno, 0.0) / w_sum) * sav
+                if share > 0:
+                    res[pno] = min(1.0, share / ci_v)
+            if res:
+                return res
+
+    uniform_ratio = min(1.0, sav / cap_ci)
+    return {pno: uniform_ratio for pno in sub_lines}
+
+
 def compute_multiplicative_savings(
     ideas: List[Dict[str, Any]],
     p1: Dict[str, Any],
@@ -105,14 +166,13 @@ def compute_multiplicative_savings(
         for tp in t_parts:
             for ln in _compute_subtree_lines(tp, p1, snapshot):
                 sub_lines[ln["part_no"]] = float(ln["ci_share"])
-        cap_ci = sum(sub_lines.values())
-        if cap_ci <= 1e-12:
+        per_part_ratios = _allocate_saving_by_part(it, sub_lines, p1, snapshot)
+        if not per_part_ratios:
             continue
-        part_ratio = min(1.0, sav / cap_ci)
         ckey = _cluster_key(it)
-        for pno in sub_lines:
+        for pno, ratio in per_part_ratios.items():
             c_map = part_clusters.setdefault(pno, {})
-            c_map[ckey] = max(c_map.get(ckey, 0.0), part_ratio)
+            c_map[ckey] = max(c_map.get(ckey, 0.0), ratio)
 
     breakdown: List[Dict[str, Any]] = []
     net_total = 0.0
@@ -144,9 +204,12 @@ def compute_multiplicative_savings(
 
 def _to_cny(val: Any, currency: str, fx_usd_cny: float) -> float:
     num = float(val or 0.0)
-    if str(currency or "CNY").strip().upper() == "USD":
+    curr = str(currency or "CNY").strip().upper()
+    if curr == "CNY" or abs(num) < 1e-12:
+        return round(num, 2)
+    if curr == "USD":
         return round(num * fx_usd_cny, 2)
-    return round(num, 2)
+    raise ValueError(f"UNSUPPORTED_FX_CONVERSION: P5 暂未配置外币 {curr} 对 CNY 的锁定汇率")
 
 
 def _extract_idea_bc_cny(idea: Dict[str, Any], fx_usd_cny: float) -> Tuple[float, float]:
@@ -218,16 +281,9 @@ def _resolve_proposal_portfolio(
         p3_ideas: List[Dict[str, Any]] = []
         for r in p4_rows:
             iid = str(r.get("idea_id", "")).strip()
-            base_idea = dict(ideas_by_id.get(iid, {}))
-            if not base_idea:
-                base_idea = {
-                    "idea_id": iid,
-                    "estimated_saving_pct": r.get("estimated_saving_pct", 0.0),
-                    "target_part_nos": r.get("target_part_nos", []),
-                    "overlap_cluster_id": r.get("overlap_cluster_id", ""),
-                    "tooling_b_cny": r.get("tooling_b_cny", 0.0),
-                    "validation_c_cny": r.get("validation_c_cny", 0.0),
-                }
+            if iid not in ideas_by_id:
+                raise ValueError(f"P5_MISSING_P3_IDEA: 入围创意 {iid} 在 P3 收敛池中不存在，严禁以P4局部副本伪造P3源数据")
+            base_idea = dict(ideas_by_id[iid])
             p3_ideas.append(base_idea)
 
         ov = prop_overrides.get(pcode, {}) if isinstance(prop_overrides.get(pcode), dict) else {}
@@ -235,8 +291,8 @@ def _resolve_proposal_portfolio(
 
         prop_net_sav, prop_lin_sav, _ = compute_multiplicative_savings(p3_ideas, p1, snapshot)
 
-        # Deduplicate B/C across ideas sharing the same overlap_cluster_id inside a proposal
-        cluster_bc: Dict[str, Tuple[float, float, str, str]] = {}
+        # Order-independent B/C cluster deduplication: always keep max(B), max(C) and conservative grade
+        cluster_bc: Dict[str, Tuple[float, float, str, List[str]]] = {}
         for it in p3_ideas:
             ck = _cluster_key(it)
             b_v, c_v = _extract_idea_bc_cny(it, fx_usd_cny)
@@ -247,19 +303,35 @@ def _resolve_proposal_portfolio(
             if not raw_s:
                 raw_s = "工程类比预估（尚未取得供应商/试验室正式报价）" if (b_v + c_v) > 0 else "无新增模具及台架试验投资"
             prev = cluster_bc.get(ck)
-            if prev is None or (b_v + c_v) >= (prev[0] + prev[1]):
-                prev_b = prev[0] if prev else 0.0
-                prev_c = prev[1] if prev else 0.0
-                cluster_bc[ck] = (max(prev_b, b_v), max(prev_c, c_v), raw_g, raw_s)
+            if prev is None:
+                cluster_bc[ck] = (b_v, c_v, raw_g, [raw_s])
+            else:
+                new_b = max(prev[0], b_v)
+                new_c = max(prev[1], c_v)
+                grades = {prev[2], raw_g}
+                if (new_b + new_c) <= 0.0:
+                    merged_g = "ZERO_INVESTMENT"
+                elif grades == {"QUOTED_VENDOR"}:
+                    merged_g = "QUOTED_VENDOR"
+                else:
+                    merged_g = "ESTIMATED_ENGINEERING"
+                merged_srcs = list(dict.fromkeys([*prev[3], raw_s]))
+                cluster_bc[ck] = (new_b, new_c, merged_g, merged_srcs)
 
         b_sum = sum(v[0] for v in cluster_bc.values())
         c_sum = sum(v[1] for v in cluster_bc.values())
         if "tooling_b_cny" in ov and ov["tooling_b_cny"] is not None:
-            b_sum = _to_cny(ov["tooling_b_cny"], ov.get("currency", "CNY"), fx_usd_cny)
+            new_b_ov = _to_cny(ov["tooling_b_cny"], ov.get("currency", "CNY"), fx_usd_cny)
+            if b_sum > 0.0 and new_b_ov <= 0.0:
+                raise ValueError(f"P5_BC_ZERO_OVERRIDE_BLOCKED: {pcode} 上游P3已有 B={b_sum:.2f} CNY，严禁在P5输入中静默清零")
+            b_sum = new_b_ov
         if "validation_c_cny" in ov and ov["validation_c_cny"] is not None:
-            c_sum = _to_cny(ov["validation_c_cny"], ov.get("currency", "CNY"), fx_usd_cny)
+            new_c_ov = _to_cny(ov["validation_c_cny"], ov.get("currency", "CNY"), fx_usd_cny)
+            if c_sum > 0.0 and new_c_ov <= 0.0:
+                raise ValueError(f"P5_BC_ZERO_OVERRIDE_BLOCKED: {pcode} 上游P3已有 C={c_sum:.2f} CNY，严禁在P5输入中静默清零")
+            c_sum = new_c_ov
 
-        pos_entries = [(v[2], v[3]) for v in cluster_bc.values() if (v[0] + v[1]) > 0]
+        pos_entries = [(v[2], src) for v in cluster_bc.values() if (v[0] + v[1]) > 0 for src in v[3]]
         if (b_sum + c_sum) <= 0.0:
             prop_bc_grade = "ZERO_INVESTMENT"
             prop_bc_sources = [ov.get("bc_cost_source") or "无新增模具及台架试验投资"]
@@ -349,11 +421,21 @@ def _resolve_proposal_portfolio(
         if mg:
             mutex_groups.setdefault(mg, []).append(pr)
 
+    for ov_mg in mutex_overrides:
+        if ov_mg not in mutex_groups:
+            raise ValueError(
+                f"INVALID_MUTEX_OVERRIDE: mutex_primary_override 引用了不存在或已退化互斥组 {ov_mg!r}"
+            )
+
     mutex_resolutions: Dict[str, Dict[str, Any]] = {}
     for mg, members in sorted(mutex_groups.items()):
         forced = str(mutex_overrides.get(mg, "") or "").strip()
         member_codes = {m["proposal_code"] for m in members}
-        if forced and forced in member_codes:
+        if forced:
+            if forced not in member_codes:
+                raise ValueError(
+                    f"INVALID_MUTEX_OVERRIDE: 互斥组 {mg} 指定主推 {forced!r} 不在候选成员 {sorted(member_codes)} 中"
+                )
             winner_code = forced
             rule_used = "USER_EXPLICIT_OVERRIDE"
         else:
@@ -479,6 +561,9 @@ def run_p5(
     if bc_grade_summary in ("ESTIMATED_ENGINEERING", "MIXED_QUOTED_ESTIMATED") and "YS_ESTIMATED_BC_INVESTMENT" not in baseline_ys:
         baseline_ys.append("YS_ESTIMATED_BC_INVESTMENT")
 
+    max_primary_lt = max([float(p.get("lead_time_months") or 0.0) for p in primary_props] or [0.0])
+    effective_life_years = round(max(0.0, life_l - max_primary_lt / 12.0), 4)
+
     if cost_mode in TRACK_A_MODES:
         roi_track = "TRACK_A_CNY_ANCHORED"
         base_cost = p1.get("total_anchor_cny")
@@ -495,8 +580,13 @@ def run_p5(
             if unit_saving_cny is not None
             else None
         )
-        lifecycle_saving_a_cny = (
+        lifecycle_saving_a_gross_cny = (
             round(annual_saving_a_cny * life_l, 2)
+            if annual_saving_a_cny is not None
+            else None
+        )
+        lifecycle_saving_a_cny = (
+            round(annual_saving_a_cny * effective_life_years, 2)
             if annual_saving_a_cny is not None
             else None
         )
@@ -510,25 +600,31 @@ def run_p5(
             "conservative_85pct": _compute_payback(total_investment_bc_cny, annual_saving_a_cny, 0.85),
             "pessimistic_70pct": _compute_payback(total_investment_bc_cny, annual_saving_a_cny, 0.70),
             "sop_e3_stress_48pct": _compute_payback(total_investment_bc_cny, annual_saving_a_cny, 0.48),
+            "bc_overrun_130pct": _compute_payback(total_investment_bc_cny * 1.30, annual_saving_a_cny, 1.00),
         }
         breakeven_baseline_price_cny = None
         pb_base = payback_months["base_100pct"]
         pb_pess = payback_months["pessimistic_70pct"]
-        loop_03_triggered = (pb_base is None) or (pb_base > max_payback)
+        loop_03_triggered = (
+            (pb_base is None)
+            or (pb_base > max_payback)
+            or (pb_pess is None)
+            or (pb_pess > max_payback)
+        )
         loop_03_reason = (
-            f"基准情景(1.0x)静态回收期 {pb_base} 月 > 上限 {max_payback} 月（B+C={total_investment_bc_cny:.2f} CNY, 年化A={annual_saving_a_cny} CNY），须按 LOOP-03 退回 P4 优化高投入提案包"
+            f"静态回收期超限：基准(1.0x)={pb_base}月 / 悲观(0.70x)={pb_pess}月 > 上限 {max_payback} 月"
+            f"（B+C={total_investment_bc_cny:.2f} CNY, 年化A={annual_saving_a_cny} CNY），须按 LOOP-03 退回 P4 优化高投入提案包"
             if loop_03_triggered
             else None
         )
-        pessimistic_payback_warning = (not loop_03_triggered) and (
-            pb_pess is None or pb_pess > max_payback
-        )
+        pessimistic_payback_warning = False
     else:
         # Track B: COST_L3 — strictly NO fabricated CNY savings or payback months!
         roi_track = "TRACK_B_COST_L3_NO_CNY_FABRICATION"
         baseline_unit_cost_cny = None
         unit_saving_cny = None
         annual_saving_a_cny = None
+        lifecycle_saving_a_gross_cny = None
         lifecycle_saving_a_cny = None
         net_lifecycle_value_cny = None
         payback_months = {
@@ -536,6 +632,7 @@ def run_p5(
             "conservative_85pct": None,
             "pessimistic_70pct": None,
             "sop_e3_stress_48pct": None,
+            "bc_overrun_130pct": None,
         }
         denom = net_saving_pct * q_vol * (max_payback / 12.0)
         breakeven_baseline_price_cny = round(total_investment_bc_cny / denom, 2) if denom > 1e-12 else None
@@ -544,6 +641,36 @@ def run_p5(
         pessimistic_payback_warning = False
         if "YS_NO_ACTUAL_COST_CI_ONLY" not in baseline_ys:
             baseline_ys.append("YS_NO_ACTUAL_COST_CI_ONLY")
+
+    # Standalone proposal ROI / payback ranking
+    for pr in proposals:
+        p_sav = float(pr.get("proposal_net_saving_pct", 0.0) or 0.0)
+        p_bc = float(pr.get("total_bc_cny", 0.0) or 0.0)
+        if cost_mode in TRACK_A_MODES and baseline_unit_cost_cny is not None:
+            p_ann = round(float(baseline_unit_cost_cny) * p_sav * q_vol, 2)
+            pr["standalone_annual_saving_cny"] = p_ann
+            pr["standalone_payback_months"] = _compute_payback(p_bc, p_ann, 1.00)
+            pr["standalone_breakeven_price_cny"] = None
+            pr["_roi_sort_key"] = (
+                pr["standalone_payback_months"] if pr["standalone_payback_months"] is not None else 1e9,
+                -p_ann,
+                pr["proposal_code"],
+            )
+        else:
+            p_den = p_sav * q_vol * (max_payback / 12.0)
+            p_be = round(p_bc / p_den, 2) if p_den > 1e-12 else None
+            pr["standalone_annual_saving_cny"] = None
+            pr["standalone_payback_months"] = None
+            pr["standalone_breakeven_price_cny"] = p_be
+            pr["_roi_sort_key"] = (
+                p_be if p_be is not None else 1e9,
+                -p_sav,
+                pr["proposal_code"],
+            )
+    for rank_i, pr_sorted in enumerate(sorted(proposals, key=lambda x: x["_roi_sort_key"]), start=1):
+        pr_sorted["roi_rank"] = rank_i
+    for pr in proposals:
+        pr.pop("_roi_sort_key", None)
 
     # Target Gap Report check (honest gap, zero padding)
     gap_pct = round(max(0.0, target_rate - net_saving_pct), 6)
@@ -565,13 +692,29 @@ def run_p5(
         ),
     }
 
-    # GATE-03 anti-self-sign check
-    host_post = str(p0.get("host_home_post", "CE") or "CE").strip().upper()
-    anti_self_sign_alert = host_post == "RD"
+    # GATE-03 fail-closed anti-self-sign & credential check
+    raw_host = p0.get("host_home_post")
+    host_post = str(raw_host).strip().upper() if raw_host not in (None, "", "UNDECLARED") else "UNDECLARED"
+    anti_self_sign_alert = host_post in ("RD", "UNDECLARED")
     ind_rev = str(p5_inp.get("independent_reviewer", "") or "").strip()
     ind_dept = str(p5_inp.get("independent_reviewer_dept", "") or "").strip().upper()
+    app_ref = str(p5_inp.get("approval_ref", "") or "").strip()
+    app_ts = str(p5_inp.get("approval_timestamp", "") or "").strip()
+
+    is_placeholder_rev = (
+        not ind_rev
+        or ind_rev.upper().startswith("TODO")
+        or bool(re.search(r"\b(AI|AGENT|BOT|ANTIGRAVITY)\b", ind_rev, re.I))
+    )
+    valid_credentials = (
+        not is_placeholder_rev
+        and bool(ind_dept)
+        and ind_dept != "RD"
+        and bool(app_ref)
+        and bool(app_ts)
+    )
     if anti_self_sign_alert:
-        if ind_rev and ind_dept and ind_dept != "RD":
+        if valid_credentials:
             gate_03_status = "PASS_INDEPENDENT_SIGNED"
         else:
             gate_03_status = "HOLD_INDEPENDENT_SIGN_REQUIRED"
@@ -580,7 +723,17 @@ def run_p5(
     else:
         gate_03_status = "PASS"
 
-    # Final decision resolution
+    # Final decision resolution (block GO under any active assumption/unverified yellow sign)
+    blocking_assumption_ys = {
+        "YS_AI_PRELIMINARY_SCORE",
+        "YS_ESTIMATED_BC_INVESTMENT",
+        "YS_NO_TEST_TRUTH",
+        "YS_NO_CAL_CLOSED",
+        "YS_UNDECLARED_HOST_POST",
+        "YS_NO_ACTUAL_COST_CI_ONLY",
+        "YS_MIXED_QUOTE_PARTIAL_EST",
+        "YS_FX_RATE_ASSUMED",
+    }
     if loop_03_triggered:
         decision = "LOOP-03_TRIGGERED"
     elif gate_03_status == "HOLD_INDEPENDENT_SIGN_REQUIRED":
@@ -588,7 +741,7 @@ def run_p5(
     elif target_gap_triggered:
         decision = "TARGET_GAP_REPORT"
     elif cost_mode == "COST_L3" or pessimistic_payback_warning or any(
-        ys in baseline_ys for ys in ("YS_NO_TEST_TRUTH", "YS_NO_CAL_CLOSED", "YS_MIXED_QUOTE_PARTIAL_EST")
+        ys in baseline_ys for ys in blocking_assumption_ys
     ):
         decision = "CONDITIONAL_GO"
     else:
@@ -631,6 +784,8 @@ def run_p5(
             "baseline_unit_cost_cny": baseline_unit_cost_cny,
             "unit_saving_cny": unit_saving_cny,
             "annual_saving_a_cny": annual_saving_a_cny,
+            "effective_lifecycle_years": effective_life_years,
+            "lifecycle_saving_a_gross_cny": lifecycle_saving_a_gross_cny,
             "lifecycle_saving_a_cny": lifecycle_saving_a_cny,
             "net_lifecycle_value_cny": net_lifecycle_value_cny,
         },
@@ -650,8 +805,10 @@ def run_p5(
         "gate_03": {
             "host_home_post": host_post,
             "anti_self_sign_alert": anti_self_sign_alert,
-            "independent_reviewer": ind_rev or None,
+            "independent_reviewer": (None if is_placeholder_rev else ind_rev) or None,
             "independent_reviewer_dept": ind_dept or None,
+            "approval_ref": app_ref or None,
+            "approval_timestamp": app_ts or None,
             "status": gate_03_status,
         },
         "decision": decision,
@@ -729,8 +886,8 @@ def write_p5_md(out_path: str, res: Dict[str, Any]) -> None:
     ]
     if res["cost_mode"] in TRACK_A_MODES:
         lines.extend([
-            f"- **A 账收益**：基线单价 `{aa['baseline_unit_cost_cny']:,.2f} CNY` | 单车净降本 `{aa['unit_saving_cny']:,.2f} CNY` | 年化毛降本 `{aa['annual_saving_a_cny']:,.2f} CNY` | 生命周期净收益 `{aa['net_lifecycle_value_cny']:,.2f} CNY`",
-            f"- **三情景静态回收期（月）**：基准(`1.00×`) **`{pb['base_100pct']}`** | 保守(`0.85×`) **`{pb['conservative_85pct']}`** | 悲观(`0.70×`) **`{pb['pessimistic_70pct']}`** | 极压(`0.48×`) `{pb['sop_e3_stress_48pct']}`",
+            f"- **A 账收益**：基线单价 `{aa['baseline_unit_cost_cny']:,.2f} CNY` | 单车净降本 `{aa['unit_saving_cny']:,.2f} CNY` | 年化毛降本 `{aa['annual_saving_a_cny']:,.2f} CNY` | 扣除周期后有效寿命 `{aa.get('effective_lifecycle_years', ctx['remaining_life_l']):.2f}` 年净收益 `{aa['net_lifecycle_value_cny']:,.2f} CNY`",
+            f"- **静态回收期敏感性（月）**：基准(`1.00×`) **`{pb['base_100pct']}`** | 保守(`0.85×`) **`{pb['conservative_85pct']}`** | 悲观(`0.70×`) **`{pb['pessimistic_70pct']}`** | 极压(`0.48×`) `{pb['sop_e3_stress_48pct']}` | 投资+30%(`1.30×B+C`) **`{pb.get('bc_overrun_130pct')}`**",
         ])
     else:
         lines.extend([

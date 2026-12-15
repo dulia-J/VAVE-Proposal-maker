@@ -25,9 +25,9 @@ description: >-
 1. **运行 P0 硬阻断校验**：
    `python .agents/skills/vave-p0-p1-intake-cost/scripts/p0_input_validator.py --input <xlsx> --run-dir outputs/audit_trail/<run_id>`
    - 若返回退出码 `2`（`BLOCKED`），立即停止下游步骤，将 `P0/missing_data_checklist.md` 提交给用户/RD 补齐。
-2. **P0 独立质检放行**：调用 `vave-qa-gatekeeper` 对 `P0` 签发 `gate_report.json (PASS)`。
+2. **P0 独立质检放行**：必须由**独立只读 QA 子代理**（`invoke_subagent`）运行 `vave-qa-gatekeeper` 对 `P0` 签发 `gate_report.json (PASS/BLOCKED)`（P0 脚本自身不再直写 `gate_report.json`）。
 3. **运行 P1 成本基线计算**：
    `python .agents/skills/vave-p0-p1-intake-cost/scripts/p1_cost_engine.py --run-dir outputs/audit_trail/<run_id>`
    - 严禁对未录入字典的材料/工艺/表面处理/BOP 做任何静默兜底估值；
    - `COST_L3` 下严禁生成人民币合同单价，仅输出 `ci_share` 与 `est_index`，并强制挂载 `YS_NO_ACTUAL_COST_CI_ONLY` 与 `YS_NO_CAL_CLOSED`。
-4. **P1 独立质检放行**：运行 `qa_gate_runner.py --phase P1` 验证 `ΣCI=100%`、防重计价与逐行 `evidence_source` 合法性。
+4. **P1 独立质检放行**：必须由**独立只读 QA 子代理**运行 `qa_gate_runner.py --phase P1` 独立重算四段式成本、`ΣCI=100%`、全叶子件覆盖与逐行 `evidence_source` 合法性。

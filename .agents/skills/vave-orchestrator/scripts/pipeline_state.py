@@ -76,18 +76,27 @@ def load_state(run_dir: str) -> Dict[str, Any]:
     sp = state_path(run_dir)
     if not os.path.exists(sp):
         raise FileNotFoundError(f"Missing pipeline_state.json in {run_dir}")
-    with open(sp, "r", encoding="utf-8") as fp:
-        st = json.load(fp)
-    # Forward-compatible normalization for P5 / LOOP-03
-    ps = st.setdefault("phase_status", {})
-    rc = st.setdefault("retry_counts", {})
-    lc = st.setdefault("loop_counts", {})
+    try:
+        with open(sp, "r", encoding="utf-8") as fp:
+            st = json.load(fp)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"CORRUPT_PIPELINE_STATE: pipeline_state.json JSON 损坏 ({exc})") from exc
+    if not isinstance(st, dict):
+        raise ValueError("CORRUPT_PIPELINE_STATE: pipeline_state.json 根节点必须为 JSON 对象")
+    for req_k in ("phase_status", "retry_counts", "loop_counts", "history"):
+        if req_k not in st:
+            raise ValueError(f"CORRUPT_PIPELINE_STATE: pipeline_state.json 缺少必填状态键 '{req_k}'，严禁静默清零重置")
+    ps = st["phase_status"]
+    rc = st["retry_counts"]
+    lc = st["loop_counts"]
+    if not isinstance(ps, dict) or not isinstance(rc, dict) or not isinstance(lc, dict) or not isinstance(st["history"], list):
+        raise ValueError("CORRUPT_PIPELINE_STATE: phase_status/retry_counts/loop_counts/history 类型损坏")
     for ph in PHASES:
-        ps.setdefault(ph, "PENDING")
-        rc.setdefault(ph, 0)
+        if ph not in ps or ph not in rc:
+            raise ValueError(f"CORRUPT_PIPELINE_STATE: 缺少阶段 '{ph}' 的状态或计数记录，严禁静默归零")
     for lk in MAX_LOOPS:
-        lc.setdefault(lk, 0)
-    st.setdefault("history", [])
+        if lk not in lc:
+            raise ValueError(f"CORRUPT_PIPELINE_STATE: 缺少回环 '{lk}' 计数记录，严禁静默归零")
     return st
 
 
@@ -469,7 +478,8 @@ def generate_scaffold(run_dir: str, phase: str, output_path: Optional[str] = Non
 
     else:  # P5
         p4_short = _read_json(os.path.join(run_dir, "P4", "p4_merged_shortlist.json"))
-        host_post = str(p0.get("host_home_post", "CE") or "CE").upper()
+        raw_host = p0.get("host_home_post")
+        host_post = str(raw_host).strip().upper() if raw_host else "UNDECLARED"
         props_map: Dict[str, Dict[str, Any]] = {}
         for r in p4_short.get("shortlisted", []):
             pc = r.get("proposal_code", "PROP-01")
@@ -483,8 +493,10 @@ def generate_scaffold(run_dir: str, phase: str, output_path: Optional[str] = Non
         scaffold_obj = {
             "_meta": {"phase": "P5", "assembly_part_no": p1["assembly_part_no"], "host_home_post": host_post},
             "fx_usd_cny": 6.7695,
-            "independent_reviewer": "TODO_NON_RD_REVIEWER" if host_post == "RD" else None,
-            "independent_reviewer_dept": "CE" if host_post == "RD" else None,
+            "independent_reviewer": None,
+            "independent_reviewer_dept": None,
+            "approval_ref": None,
+            "approval_timestamp": None,
             "mutex_primary_override": {},
             "proposals": props_map,
         }
@@ -501,25 +513,37 @@ def generate_scaffold(run_dir: str, phase: str, output_path: Optional[str] = Non
 def check_unlock(run_dir: str, target_phase: str) -> bool:
     if target_phase not in PHASES:
         raise ValueError(f"Invalid phase: {target_phase}")
+    if os.path.isfile(state_path(run_dir)):
+        st = load_state(run_dir)
+        if st.get("status") in ("CIRCUIT_BREAKER_TRIPPED", "LOOP_CIRCUIT_BREAKER", "BLOCKED"):
+            print(f"LOCKED: pipeline_state status={st.get('status')}，严禁绕过熔断继续执行 {target_phase}", file=sys.stderr)
+            return False
     idx = PHASES.index(target_phase)
     if idx == 0:
         return True
-    prev = PHASES[idx - 1]
     try:
-        verify_upstream_gate_integrity(run_dir, prev)
+        from contamination_guard import verify_full_upstream_chain
+        verify_full_upstream_chain(run_dir, target_phase)
         return True
-    except Exception:
+    except Exception as exc:
+        print(f"UNLOCK_DENIED({target_phase}): {exc}", file=sys.stderr)
         return False
 
 
 def record_gate(run_dir: str, phase: str) -> Dict[str, Any]:
     state = load_state(run_dir)
+    if state.get("status") in ("CIRCUIT_BREAKER_TRIPPED", "LOOP_CIRCUIT_BREAKER"):
+        raise RuntimeError(
+            f"CIRCUIT_BREAKER_LOCKED: pipeline_state 当前已处于熔断状态 {state.get('status')}，严禁通过 record-gate 强行推进！"
+        )
     gate_file = os.path.join(run_dir, phase, "gate_report.json")
     if not os.path.exists(gate_file):
         raise FileNotFoundError(f"Missing gate_report.json for {phase}")
     with open(gate_file, "r", encoding="utf-8") as fp:
         gate = json.load(fp)
     gstatus = gate.get("status", "FAIL")
+    if gstatus == "PASS":
+        verify_upstream_gate_integrity(run_dir, phase)
     checked_at = str(gate.get("checked_at") or "")
     last_checked_map = state.setdefault("last_gate_checked_at", {})
     if checked_at and last_checked_map.get(phase) == checked_at and state["phase_status"].get(phase) == gstatus:
@@ -600,13 +624,21 @@ def main() -> int:
         print(json.dumps({"status": "OK", "run_id": st["run_id"]}, ensure_ascii=False))
         return 0
     if args.cmd == "check-unlock":
-        ok = check_unlock(args.run_dir, args.phase)
-        print(json.dumps({"phase": args.phase, "unlocked": ok}, ensure_ascii=False))
-        return 0 if ok else 2
+        try:
+            ok = check_unlock(args.run_dir, args.phase)
+            print(json.dumps({"phase": args.phase, "unlocked": ok}, ensure_ascii=False))
+            return 0 if ok else 2
+        except Exception as exc:
+            print(f"BLOCKED: {exc}")
+            return 2
     if args.cmd == "record-gate":
-        st = record_gate(args.run_dir, args.phase)
-        print(json.dumps({"phase": args.phase, "pipeline_status": st["status"]}, ensure_ascii=False))
-        return 0 if st["phase_status"][args.phase] == "PASS" else 2
+        try:
+            st = record_gate(args.run_dir, args.phase)
+            print(json.dumps({"phase": args.phase, "pipeline_status": st["status"]}, ensure_ascii=False))
+            return 0 if st["phase_status"][args.phase] == "PASS" else 2
+        except Exception as exc:
+            print(f"BLOCKED: {exc}")
+            return 2
     if args.cmd == "loopback":
         try:
             res = trigger_loopback(args.run_dir, args.loop, args.reason)

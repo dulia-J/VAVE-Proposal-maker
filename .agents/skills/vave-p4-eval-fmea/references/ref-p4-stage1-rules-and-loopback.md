@@ -3,13 +3,18 @@
 ## 1. 绑定 `SOP-E3` 五维评价权重与 `BASELINE=3.00`
 - **冻结权重**：`降本幅度 30%`、`技术风控 25%`、`投资门槛 B+C 20%`、`落地周期 15%`、`DFMA 制造 10%`（权重和严格 `= 100%`）；
 - **首行基准锚点**：第 1 行恒定为 `BASELINE = 3.00`（五个维度均为 `3` 分）；
-- **1~5 分严格量化锚点**：完全遵循 `SOPs/SOP-E3#2.1`（降本 `<1%/1~1.9%/2~3.4%/3.5~4.9%/≥5%`；投资 `>40万/25~40万/10~24.9万/2~9.9万/<2万`；周期 `>9月/6~9月/4~5.9月/2~3.9月/<2月`），并强制执行 `validate_scoring_anchors`：关联 `S>=9/AP-H/企标强控` 且含 `YS_NO_TEST_TRUTH` 的未实测创意**严禁风控维度打满分 `5/5`**；降本打分严禁与 P3 实际 `estimated_saving_pct` 严重背离。
+- **1~5 分严格量化锚点**：完全遵循 `SOPs/SOP-E3#2.1`，并强制执行全 5 维收紧版 `validate_scoring_anchors`（冻结权重严格锁定 `[0.30, 0.25, 0.20, 0.15, 0.10]`）：
+  1) 降本维度与 `SOP-E3#2.1` 分档偏差严格 `<= ±1` 档；
+  2) 关联未实测高危 FMEA（`S>=9` / `AP=H` / 企标强控-H 且含 `YS_NO_TEST_TRUTH`）时，风控维度最高允许 **`3/5`**（`>=4/5` 阻断）；
+  3) 投资维度在 Track A 下按单项 B+C 相对 `max_payback_months` 静态回收期动态分档校核（`<= ±1` 档），Track B 下禁止高投虚打 `5/5`；
+  4) 周期维度按 `lead_time_months` 客观分档（`<=1.5/<=3/<=6/<=9/>9` 月，`<= ±1` 档）；
+  5) DFMA 维度在新增工序/零件且无少件合并时严禁打 `5/5`。
 
 ## 2. `Stage 1` 跨品类确定性拦截规则库（中英双语 + 结构化布尔）
 在打分前，对每条创意执行确定性跨品类安全、法规与工程边界审查；命中以下任一条立即判定 `Stage1 = REJECT`，五维评分与加权总分强制置 **`0.00`**，终裁置 **`REJECT (红线否决)`**：
-1. **R-SAF-01（安全件无补偿削弱）**：目标零件 `safety_reg_flag == "Y"` 且创意存在减薄壁厚/削弱主承载断面/无等电导缩减线径/削弱绝缘等且无等效结构/电气补偿（含英文 `reduce thickness / thinning / remove rib / weaken cross-section / without reinforcement` 及布尔标记 `uncompensated_safety_thinning=True`）；
-2. **R-HPT-01（冻结硬点与包络边界破坏）**：修改 `项目上下文与商业约束卡` 中冻结安装硬点、域控/装配定位硬点或导致包络超界/运动干涉（含英文 `move/relocate/shift/remove hardpoint / mounting point / envelope violation` 及布尔标记 `frozen_hardpoint_violation / envelope_interference`）；
-3. **R-REG-01（跨品类强制法规/底线违背）**：违反 `GB15086` / `GB15083` / `ECE` / `FMVSS` / `IIHS` / `NCAP` / `ISO 26262` / `EMC` / `UL94` / 上下文卡指定标准、或破坏防尘防水（`IP65/IP67/IP6K9K`）/阻燃/耐压绝缘/热管理防热失控等强制质量底线（含英文 `skip/waive/bypass/violate ...` 及布尔标记 `regulation_violation=True`）；
+1. **R-SAF-01（安全件无补偿削弱）**：目标零件 `safety_reg_flag == "Y"` 且创意存在减薄壁厚/削弱主承载断面/无等电导缩减线径/削弱绝缘等且无实质等效结构补强与 CAE/校核证明（含英文 `reduce thickness / thinning / remove rib / weaken cross-section` 及布尔标记 `uncompensated_safety_thinning=True`）；
+2. **R-HPT-01（冻结硬点与包络边界破坏）**：动态匹配上下文卡中的螺栓格局/冻结硬点及机械干涉表述（含 `frozen_hardpoint_violation / envelope_interference`）；
+3. **R-REG-01（跨品类强制法规/底线违背）**：动态提取上下文卡声明的强制标准号（`GB/T | GB | ECE | FMVSS | ISO | CISPR | UL | SAE | QC/T`）及通用防尘防水/阻燃/绝缘/热失控/主防腐安全底线（禁止硬编码单一品类规则，含 `regulation_violation=True`）；
 4. **R-EXP-01（显式门禁标记）**：创意明确标记 `stage1_override == "REJECT"`。
 
 ## 3. 四态终裁判定与互斥管理
@@ -19,10 +24,9 @@
 - **`DROP (淘汰)`**：`Stage1=PASS` 但 `加权总分 < 3.50` 且投资/风险/一致性劣于主选方案 → **隔离保留于 `outputs/audit_trail/<run_id>/P4/` 过程审计，终版不予收录**。
 
 ## 4. 三轨 AIAG-VDA FAST-FMEA 基线规则与 `outputs/final/` 合并输出契约
-- FMEA 每行严重度 `S` 必须严格 `>= P2d` Why 链继承的 `S=<val>`（严禁安全降级），并支持显式主键 `linked_idea_ids`（回退必须零件/功能交集非空）；
-- 三轨门禁完全解耦：`RPN = S × O × D`（传统参考 `>=70` 高亮）+ **官方 AIAG-VDA 2019 `AP ∈ {H, M, L}`** + **企标安全强控 `SAFETY-HOLD(S>=9&O>=2)`**（例：`S=9,O=2,D=3` 为 `官方AP-M｜企标强控(S≥9&O≥2)`，综合等级 `H`）；未获 DV/PV 试验签发前必须挂载 `YS_NO_TEST_TRUTH`（或未核价挂 `YS_NO_CAL_CLOSED`）；
-- `outputs/final/` 下直接输出成对标准命名文件 `YYYYMMDD_<零部件名称>_v<X.Y>.(xlsx|md)`（同日同零部件自动递增版本如 `v1.0 → v1.1`），`final_manifest.json` 归档于 `outputs/audit_trail/<run_id>/P4/`；
-- 终版工作簿采用 **3-Sheet 双视图结构** 且全篇统一人民币 `CNY` 口径（原美元表达自动按 `fx_usd_cny=6.7695` 换算并附原币种说明）：
-  - Sheet 1 `"提案包(PROP)决策汇总与双轨ROI表"`：按 `PROP-xx` 聚合、互斥消歧 (`PRIMARY` vs `HOLD_BACKUP`) 与双轨 ROI 摘要；
-  - Sheet 2 `"入围降本提案与风险控制合并表"` 为 **27 列合并结构（`A~AA`）**：`A~V`（22 列）合并原 `§A` 建议入围提案评价（严格剔除 `REJECT`/`DROP`/`<3.50 YES`/无主提案锚点 `MERGE`，终版零 `(暂缓/淘汰)`）+ BOM 自动递归 `组件层级路径 (L1→L2→L3→...)` + `§B` 对应 FAST-FMEA 风险控制字段 + 溯源与黄签；`W~AA`（23~27 列）追加 `优化层级`、`预估降幅%`、`单车降本(CNY)`、`互斥组/Hold状态`、`伴随增本对冲风险`；**终版中 `REJECT`、`DROP` 与 `(暂缓/淘汰)` 行数均为 `0`**；
-  - Sheet 3 `"溯源与诚实黄签台账"`。
+- FMEA 每行严重度 `S` 必须严格 `>= P2d` Why 链继承的 `S=<val>`（严禁安全降级），并支持显式主键 `linked_idea_ids`（严禁吞错跳过 `link_fmeas_for_idea` 校验）；记录改善前/后 `pre_sod/post_sod` 与 `pre_ap/post_ap`，未实测（含 `YS_NO_TEST_TRUTH`）时严禁下调 `post_O/post_D`，且 `S>=9` 未实测时严禁将 `O/D` 同时压低至 `<=2`；
+- 三轨门禁完全解耦：`RPN = S × O × D`（传统参考 `>=70` 高亮）+ **官方 AIAG-VDA 2019 `AP ∈ {H, M, L}`**（含 `S∈[9,10],O∈[6,7],D=1 -> H` 与 `S∈[5,6],O∈[6,7],D∈[7,10] -> H`）+ **企标安全强控 `SAFETY-HOLD(S>=9&O>=2)`**；未获 DV/PV 试验签发前默认强制挂载 `YS_NO_TEST_TRUTH`；
+- `outputs/final/` 下直接输出成对标准命名文件 `YYYYMMDD_<零部件名称>_v<X.Y>.(xlsx|md)`，`final_manifest.json` 归档于 `outputs/audit_trail/<run_id>/P4/`；
+- 终版工作簿采用 **2-Sheet 人审/溯源严格分离结构** 且全篇统一人民币 `CNY` 口径（幂等换算无残留 `* 汇率`，仅实际使用未锁定外币汇率时挂 `YS_FX_RATE_ASSUMED`）：
+  - Sheet 1 `"降本提案汇总（人审页）"`：纯 **12 列人审表 (`A~L`)**（`提案包编号`, `对应组件/子总成名称`, `对应零部件名称`, `降本方案核心内容`, `预估降本幅度(%)`, `预计单车降本(CNY)`, `预估B+C投入(CNY)`, `预计实施周期(月)`, `主要工程风险与落地必做验证`, `伴随增本与对冲说明`, `专家评审意见`, `备注`），严禁 `idea_id`/组合选择状态/入围状态等过程码，提示 `YS_AI_PRELIMINARY_SCORE` 与同零件乘法衰减；
+  - Sheet 2 `"全量过程与证据溯源页"`：**29 列全量溯源表 (`A~AC`)** 合并评价打分 + BOM 组件层级路径 (`L1→L2→L3→...`) + 关联 FMEA + 证据溯源 + 诚实黄签 + `CALC:` 算式 + B+C 来源分级，并在末尾嵌入 `§C` 溯源与黄签台账；通过唯一 `提案包编号` 与 Sheet 1 一一关联，**`REJECT`、`DROP` 与 `(暂缓/淘汰)` 行数恒为 `0`**。

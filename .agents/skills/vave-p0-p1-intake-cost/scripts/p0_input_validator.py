@@ -103,19 +103,15 @@ COST_DICT: Dict[str, Any] = {
     "assembly": {
         "spot_weld_unit": 0.35,
         "assy_eol_base": 4.50,
-        "latch_assy_base": 3.80,
-        "hinge_assy_base": 1.60,
-        "SUB-LATCH-MECH-01": 2.80,
-        "SUB-LATCH-ACT-01": 2.40,
-        "SUB-LATCH-HSG-01": 1.80,
-        "ASSY-ELATCH-01": 4.60,
     },
     "assembly_generic": {
         "assembly": 2.20,
+        "assembly_mech": 2.40,
+        "assembly_elec": 2.60,
+        "assembly_eol": 4.50,
         "welding": 2.50,
         "wire_harness": 3.00,
         "electronic_assy": 3.50,
-        "default": 2.20,
     },
     # 加工费物理驱动公开参照基准字典 (ref_mat_rate_cny_per_kg, base_cycle_fee_cny, source_ref)
     "process_ref_basis": {
@@ -200,6 +196,21 @@ def _to_float(val: Any) -> Optional[float]:
         return None
 
 
+def _parse_opt_float(val: Any) -> Tuple[Optional[float], Optional[str]]:
+    """严格解析可选数字单元格：空/横杠返回 (None, None)；非空但格式非法返回 (None, raw_str) 禁静默吞错。"""
+    if val is None or isinstance(val, bool):
+        return None, None
+    if isinstance(val, (int, float)):
+        return float(val), None
+    s = str(val).strip()
+    if not s or s in ("—", "-", "None", "N/A"):
+        return None, None
+    try:
+        return float(s), None
+    except ValueError:
+        return None, s
+
+
 def has_direct_quote(item: Dict[str, Any]) -> bool:
     """判定单行 BOM 是否具备含可核查来源的有效实价。"""
     u_cost = item.get("unit_cost_cny")
@@ -244,11 +255,23 @@ def parse_input_workbook(xlsx_path: str) -> Tuple[List[Dict[str, Any]], Dict[str
 
     bom_rows: List[Dict[str, Any]] = []
     for r in range(start_row, ws_bom.max_row + 1):
-        raw_vals = [ws_bom.cell(r, c).value for c in range(1, min(21, ws_bom.max_column + 1))]
+        raw_vals = [ws_bom.cell(r, c).value for c in range(1, ws_bom.max_column + 1)]
         if not any(v is not None and str(v).strip() != "" for v in raw_vals):
             continue
-        lvl_f = _to_float(ws_bom.cell(r, col_map["bom_level"]).value)
+        malformed_fields: List[Tuple[str, str]] = []
+
+        def _get_f(col_key: str) -> Optional[float]:
+            if col_key not in col_map:
+                return None
+            v, bad = _parse_opt_float(ws_bom.cell(r, col_map[col_key]).value)
+            if bad is not None:
+                malformed_fields.append((col_key, bad))
+            return v
+
+        lvl_f = _get_f("bom_level")
         lvl = int(lvl_f) if lvl_f is not None and lvl_f.is_integer() else None
+        if lvl_f is not None and not lvl_f.is_integer():
+            malformed_fields.append(("bom_level", str(ws_bom.cell(r, col_map["bom_level"]).value)))
         item = {
             "row_idx": r,
             "bom_level": lvl,
@@ -257,27 +280,28 @@ def parse_input_workbook(xlsx_path: str) -> Tuple[List[Dict[str, Any]], Dict[str
             "parent_part_no": _norm_str(ws_bom.cell(r, col_map["parent_part_no"]).value),
             "part_no": _norm_str(ws_bom.cell(r, col_map["part_no"]).value),
             "part_name": _norm_str(ws_bom.cell(r, col_map["part_name"]).value),
-            "qty_per_parent": _to_float(ws_bom.cell(r, col_map["qty_per_parent"]).value),
+            "qty_per_parent": _get_f("qty_per_parent"),
             "make_or_buy": _norm_str(ws_bom.cell(r, col_map["make_or_buy"]).value),
             "material_grade": _norm_str(ws_bom.cell(r, col_map["material_grade"]).value),
             "process_family": _norm_str(ws_bom.cell(r, col_map["process_family"]).value),
-            "unit_net_wt_kg": _to_float(ws_bom.cell(r, col_map["unit_net_wt_kg"]).value),
-            "thickness_mm": _to_float(ws_bom.cell(r, col_map["thickness_mm"]).value),
-            "surface_area_m2": _to_float(ws_bom.cell(r, col_map["surface_area_m2"]).value),
-            "hole_count": _to_float(ws_bom.cell(r, col_map["hole_count"]).value),
-            "weld_count": _to_float(ws_bom.cell(r, col_map["weld_count"]).value),
+            "unit_net_wt_kg": _get_f("unit_net_wt_kg"),
+            "thickness_mm": _get_f("thickness_mm"),
+            "surface_area_m2": _get_f("surface_area_m2"),
+            "hole_count": _get_f("hole_count"),
+            "weld_count": _get_f("weld_count"),
             "finish_intent": _norm_str(ws_bom.cell(r, col_map["finish_intent"]).value),
-            "unit_cost_cny": _to_float(ws_bom.cell(r, col_map["unit_cost_cny"]).value),
+            "unit_cost_cny": _get_f("unit_cost_cny"),
             "cost_source": _norm_str(ws_bom.cell(r, col_map["cost_source"]).value),
             "function_hint": _norm_str(ws_bom.cell(r, col_map["function_hint"]).value),
             "safety_reg_flag": _norm_str(ws_bom.cell(r, col_map["safety_reg_flag"]).value),
             "visibility_zone": _norm_str(ws_bom.cell(r, col_map["visibility_zone"]).value),
             "note": _norm_str(ws_bom.cell(r, col_map["note"]).value),
-            "mat_cost_cny": _to_float(ws_bom.cell(r, col_map["mat_cost_cny"]).value) if "mat_cost_cny" in col_map else None,
-            "proc_cost_cny": _to_float(ws_bom.cell(r, col_map["proc_cost_cny"]).value) if "proc_cost_cny" in col_map else None,
-            "finish_cost_cny": _to_float(ws_bom.cell(r, col_map["finish_cost_cny"]).value) if "finish_cost_cny" in col_map else None,
-            "tooling_cost_cny": _to_float(ws_bom.cell(r, col_map["tooling_cost_cny"]).value) if "tooling_cost_cny" in col_map else None,
+            "mat_cost_cny": _get_f("mat_cost_cny"),
+            "proc_cost_cny": _get_f("proc_cost_cny"),
+            "finish_cost_cny": _get_f("finish_cost_cny"),
+            "tooling_cost_cny": _get_f("tooling_cost_cny"),
             "coating_context": _norm_str(ws_bom.cell(r, col_map["coating_context"]).value) if "coating_context" in col_map else "",
+            "_malformed_fields": malformed_fields,
             "evidence_source": f"INPUT:RD-BOM输入表!R{r}",
         }
         bom_rows.append(item)
@@ -326,7 +350,7 @@ def _extract_context(ctx_raw: Dict[str, Any]) -> Tuple[Dict[str, Any], List[Dict
         ("remaining_life_l", "剩余生命周期 L", "pos_float", "无法评估生命周期净收益", "PM / CE", "填写大于 0 的剩余生命周期（年）"),
         ("target_saving_rate", "目标单件降本率", "pos_float", "缺少项目降本达成判定基准", "管理层 / CE", "填写大于 0 的目标降本比例（如 0.12）"),
         ("max_payback_months", "允许最长静态回收期", "pos_float", "缺少投资回收期门禁阈值", "财务 / CE", "填写大于 0 的最长允许回收期（月）"),
-        ("mandatory_redlines", "强制法规与冻结硬点", "str", "P2a/P4 Stage1 缺乏法规与硬点拦截基准", "RD / 质量法规", "填写强制法规（如GB15086/IP65）与冻结安装硬点"),
+        ("mandatory_redlines", "强制法规与冻结硬点", "str", "P2a/P4 Stage1 缺乏法规与硬点拦截基准", "RD / 质量法规", "填写强制法规（如ISO/ECE/IP等级）与冻结安装硬点"),
     ]
 
     parsed: Dict[str, Any] = {}
@@ -356,15 +380,30 @@ def _extract_context(ctx_raw: Dict[str, Any]) -> Tuple[Dict[str, Any], List[Dict
                 "remediation": rem,
             })
 
-    _, anchor_raw = find_entry("总成合同/目标总价")
-    parsed["total_cost_anchor"] = _to_float(anchor_raw)
+    r_anc, anchor_raw = find_entry("总成合同/目标总价")
+    anc_val, anc_bad = _parse_opt_float(anchor_raw)
+    if anc_bad is not None:
+        defects.append({
+            "sheet": "项目上下文与商业约束卡",
+            "row_idx": r_anc or "-",
+            "module": "全局商业前提",
+            "part_no": "CONTEXT-CARD",
+            "field": f"MALFORMED_NUMERIC_CELL:总成合同/目标总价({anc_bad!r})",
+            "tier": "数值合法性*",
+            "impact": "非法金额格式禁止静默转为None导致COST_L1误降级",
+            "owner": "CE / PM",
+            "remediation": "请修正总成合同/目标总价为纯数值或留空",
+        })
+    parsed["total_cost_anchor"] = anc_val
 
     # Optional context fields: host_home_post & coating_context
     host_raw = None
+    host_row = None
     for lbl in ("主持部门", "主持人岗位", "主持岗位", "host_home_post"):
-        _, v = find_entry(lbl)
+        r_h, v = find_entry(lbl)
         if v is not None and _norm_str(v):
             host_raw = _norm_str(v).upper()
+            host_row = r_h
             break
     parsed["host_home_post"] = None
     if host_raw:
@@ -374,12 +413,26 @@ def _extract_context(ctx_raw: Dict[str, Any]) -> Tuple[Dict[str, Any], List[Dict
             parsed["host_home_post"] = "VE"
         elif "CE" in host_raw or "成本" in host_raw:
             parsed["host_home_post"] = "CE"
+        else:
+            defects.append({
+                "sheet": "项目上下文与商业约束卡",
+                "row_idx": host_row or "-",
+                "module": "全局商业前提",
+                "part_no": "CONTEXT-CARD",
+                "field": f"UNKNOWN_ENUM_VALUE:host_home_post({host_raw!r})",
+                "tier": "治理枚举*",
+                "impact": "未知主持岗位禁止静默忽略或降级绕过GATE-03",
+                "owner": "PM",
+                "remediation": "请将主持岗位明确填写为 RD / VE / CE 之一",
+            })
 
     coat_raw = None
+    coat_row = None
     for lbl in ("涂装场景", "电泳场景", "coating_context"):
-        _, v = find_entry(lbl)
+        r_c, v = find_entry(lbl)
         if v is not None and _norm_str(v):
             coat_raw = _norm_str(v).upper()
+            coat_row = r_c
             break
     parsed["coating_context"] = None
     if coat_raw:
@@ -387,6 +440,18 @@ def _extract_context(ctx_raw: Dict[str, Any]) -> Tuple[Dict[str, Any], List[Dict
             parsed["coating_context"] = "BIW_IMMERSION"
         elif "STANDALONE" in coat_raw or "挂具" in coat_raw or "RACK" in coat_raw:
             parsed["coating_context"] = "STANDALONE_RACK"
+        else:
+            defects.append({
+                "sheet": "项目上下文与商业约束卡",
+                "row_idx": coat_row or "-",
+                "module": "全局商业前提",
+                "part_no": "CONTEXT-CARD",
+                "field": f"UNKNOWN_ENUM_VALUE:coating_context({coat_raw!r})",
+                "tier": "涂装场景枚举*",
+                "impact": "未识别的coating_context禁止静默忽略",
+                "owner": "ME / RD",
+                "remediation": "请将涂装场景填写为 STANDALONE_RACK 或 BIW_IMMERSION",
+            })
 
     return parsed, defects
 
@@ -439,8 +504,20 @@ def validate_all(
             if aid in obj_txt:
                 chosen_id = aid
                 break
-        if not chosen_id and l1_candidates_by_id:
+        if not chosen_id and len(l1_candidates_by_id) == 1:
             chosen_id = next(iter(l1_candidates_by_id))
+        elif not chosen_id and len(l1_candidates_by_id) > 1:
+            missing_records.append({
+                "sheet": "RD-BOM输入表",
+                "row_idx": "-",
+                "module": "-",
+                "part_no": ", ".join(l1_candidates_by_id.keys()),
+                "field": "AMBIGUOUS_TARGET_ASSEMBLY:工作簿存在多个L1总成且未指定研究对象",
+                "tier": "作用域隔离*",
+                "impact": "多总成混用存在串总成风险，禁止静默选取第一个L1",
+                "owner": "RD / PM",
+                "remediation": "请在目标主研究对象中标明总成件号或传入 --target-assembly 参数",
+            })
 
     if not chosen_id or chosen_id not in l1_candidates_by_id:
         missing_records.append({
@@ -524,6 +601,23 @@ def validate_all(
                 "owner": owner,
                 "remediation": remediation,
             })
+
+        for mf_col, mf_raw in it.get("_malformed_fields", []):
+            add_def(
+                f"MALFORMED_NUMERIC_CELL:{mf_col}({mf_raw!r})",
+                "数值合法性*",
+                "非法数字格式禁止静默置空或降级",
+                "RD / CE",
+                f"请将 {mf_col} 列值 {mf_raw!r} 修正为合法数值或留空",
+            )
+        if it.get("coating_context") and it["coating_context"] not in COST_DICT["coating_context_factors"]:
+            add_def(
+                f"UNKNOWN_ENUM_VALUE:coating_context({it['coating_context']!r})",
+                "涂装场景枚举*",
+                "未知coating_context禁止静默忽略",
+                "ME / RD",
+                "请设为 STANDALONE_RACK 或 BIW_IMMERSION",
+            )
 
         # 1. 全行必填 (*) — 通用支持 L1..Ln 任意深度 BOM
         if it["bom_level"] is None or it["bom_level"] < 1:
@@ -734,6 +828,17 @@ def validate_all(
         if lvl >= 2:
             l1_no, l2_no, cum_qty = _trace_l1_l2_and_cum_qty(it["part_no"])
             if not l1_no or l1_no not in assemblies:
+                missing_records.append({
+                    "sheet": "RD-BOM输入表",
+                    "row_idx": it["row_idx"],
+                    "module": it["module"] or "-",
+                    "part_no": it["part_no"] or "-",
+                    "field": f"ORPHAN_BOM_ROW:无法回溯至L1({it['parent_part_no']})",
+                    "tier": "拓扑一致性*",
+                    "impact": "断链/孤立子件禁止静默丢弃忽略",
+                    "owner": "RD",
+                    "remediation": "检查父件编号 parent_part_no 并确保完整挂接至目标L1总成",
+                })
                 continue
             assemblies[l1_no]["max_depth"] = max(assemblies[l1_no]["max_depth"], lvl)
             has_children = bool(children_map.get(it["part_no"]))
@@ -822,9 +927,36 @@ def validate_all(
 
     bop_hits = [lp["part_no"] for lp in leaves if lp["make_or_buy"] == "外购BOP"]
     multi_qty = [lp["part_no"] for lp in leaves if (lp.get("cumulative_qty") or lp["qty_per_parent"]) > 1]
+    if host_post and str(host_post).strip().upper() not in ("RD", "VE", "CE"):
+        missing_records.append({
+            "sheet": "CLI参数",
+            "row_idx": "-",
+            "module": "全局商业前提",
+            "part_no": "CONTEXT-CARD",
+            "field": f"UNKNOWN_ENUM_VALUE:host_post({host_post!r})",
+            "tier": "治理枚举*",
+            "impact": "非法--host-post参数禁止静默回退",
+            "owner": "PM",
+            "remediation": "请传入 RD / VE / CE 之一",
+        })
+        return {
+            "status": "BLOCKED",
+            "missing_count": len(missing_records),
+            "missing_records": missing_records,
+            "context": ctx_parsed,
+            "assemblies": {},
+            "target_assembly": None,
+        }
     host_declared = bool(host_post or ctx_parsed.get("host_home_post"))
-    eff_host_post = host_post or ctx_parsed.get("host_home_post") or "CE"
-    anti_self_sign = "ANTI_SELF_SIGN_ALERT" if eff_host_post == "RD" else "NORMAL"
+    eff_host_post: Optional[str] = (
+        str(host_post).strip().upper() if host_post else ctx_parsed.get("host_home_post")
+    )
+    if eff_host_post == "RD":
+        anti_self_sign = "ANTI_SELF_SIGN_ALERT"
+    elif eff_host_post in ("VE", "CE"):
+        anti_self_sign = "NORMAL"
+    else:
+        anti_self_sign = "UNDECLARED_REQUIRES_INDEPENDENT_SIGN"
     if not host_declared and "YS_UNDECLARED_HOST_POST" not in yellow_signs:
         yellow_signs.append("YS_UNDECLARED_HOST_POST")
 
@@ -889,7 +1021,7 @@ def validate_all(
                 (
                     f"host_home_post={eff_host_post} -> {anti_self_sign}"
                     if host_declared
-                    else f"主持岗位未显式声明(按{eff_host_post}默认，挂 YS_UNDECLARED_HOST_POST) -> {anti_self_sign}"
+                    else f"主持岗位未显式声明(保持None，挂 YS_UNDECLARED_HOST_POST 并锁定 GATE-03) -> {anti_self_sign}"
                 )
                 + (" (ALERT_INDEPENDENT_REVIEW_REQUIRED: RD主持须独立复核签字)" if eff_host_post == "RD" else "")
                 + f"; weld_count={l1['weld_count']}"
@@ -1011,8 +1143,8 @@ def preflight_check_input(input_path: Optional[str]) -> Tuple[bool, str]:
         if wb is not None:
             try:
                 wb.close()
-            except Exception:
-                pass
+            except OSError as close_exc:
+                print(f"WARN: wb.close() failed: {close_exc}", file=sys.stderr)
     return True, ""
 
 
@@ -1074,27 +1206,10 @@ def main() -> int:
     if res["status"] == "BLOCKED":
         checklist_path = os.path.join(p0_dir, "missing_data_checklist.md")
         write_missing_checklist_md(checklist_path, args.input, res["missing_records"])
-        gate = {
-            "run_id": os.path.basename(os.path.normpath(args.run_dir)),
-            "phase": "P0",
-            "status": "BLOCKED",
-            "checked_at": _now_iso(),
-            "assertions": [
-                {
-                    "id": "QA-P0-01",
-                    "rule": "三级必填/上下文/拓扑/字典零兜底全检",
-                    "expected": "0 missing/invalid records",
-                    "actual": f"{res['missing_count']} blocking defects",
-                    "status": "BLOCKED",
-                }
-            ],
-            "blocking_errors": [f"P0硬阻断：发现 {res['missing_count']} 项缺失或异常，详见 missing_data_checklist.md"],
-            "warnings": [],
-            "yellow_signs": [],
-        }
-        with open(os.path.join(p0_dir, "gate_report.json"), "w", encoding="utf-8") as fp:
-            json.dump(gate, fp, ensure_ascii=False, indent=2)
-        print(f"BLOCKED: P0 found {res['missing_count']} missing/invalid records. Checklist written to {checklist_path}")
+        print(
+            f"BLOCKED: P0 found {res['missing_count']} missing/invalid records. "
+            f"Checklist written to {checklist_path}. Run qa_gate_runner --phase P0 to seal gate_report.json."
+        )
         return 2
 
     print(

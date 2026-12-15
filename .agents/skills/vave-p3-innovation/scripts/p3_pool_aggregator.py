@@ -22,7 +22,13 @@ QA_SCRIPT_DIR = os.path.abspath(
 )
 if QA_SCRIPT_DIR not in sys.path:
     sys.path.insert(0, QA_SCRIPT_DIR)
+P0_SCRIPT_DIR = os.path.abspath(
+    os.path.join(os.path.dirname(__file__), "..", "..", "vave-p0-p1-intake-cost", "scripts")
+)
+if P0_SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, P0_SCRIPT_DIR)
 from contamination_guard import verify_run_path_isolation, verify_upstream_gate_integrity
+from p0_input_validator import COST_DICT
 
 METHOD_PAGES = [
     ("P3-1", "p3_1_first_principles.json", "P3-1 第一性原理"),
@@ -36,6 +42,8 @@ VALID_OPT_LEVELS = {"L1系统架构级", "L2跨组件架构级", "L3穿透单件
 ALLOWED_PROTECT_ACTIONS = {"yield_nesting", "process_efficiency", "non_load_topology"}
 VALID_SOURCE_CHANNELS = {"LV-A", "LV-B", "ELIM", "H*", "HARMFUL", "MONITOR", "PROTECT"}
 ALLOWED_BC_GRADES = {"QUOTED_VENDOR", "ESTIMATED_ENGINEERING", "ZERO_INVESTMENT"}
+ALLOWED_CURRENCIES = {"CNY", "USD", "EUR", "JPY"}
+MAX_WAIVED_PAGES = 2
 BC_QUOTE_SOURCE_RE = re.compile(r"^(QUOTE|INPUT|CONTRACT|RESEARCH):.+")
 PROTECT_DEGRADE_RE = re.compile(
     r"(降规|减容|减电容量|削弱强度|取消防腐|取消密封|取消电泳|去掉防腐|去掉密封|降低绝缘|降载流|无补偿减薄|削弱防护)"
@@ -210,12 +218,7 @@ def _resolve_part_entry(token: str, p1: Dict[str, Any], snapshot: Dict[str, Any]
             "finish_cost": sum(x["finish_cost"] for x in sub_lines),
             "bop_or_assy": sum(x["bop_or_assy"] for x in sub_lines),
         }
-    cands = [ln for ln in p1_lines if tok in ln["part_no"]]
-    if len(cands) == 1:
-        return cands[0]
-    if len(cands) > 1:
-        raise ValueError(f"CALC_AMBIGUOUS_PART: 简写 '{tok}' 匹配多个P1件号 {[c['part_no'] for c in cands]}")
-    raise ValueError(f"CALC_UNKNOWN_PART: 算式引用了不存在的P1件号或子组件 '{tok}'")
+    raise ValueError(f"CALC_UNKNOWN_PART: 算式引用了不存在的精确P1件号或子组件 '{tok}'（已禁止子串模糊匹配）")
 
 
 def _preprocess_part_calls(expr: str) -> str:
@@ -355,6 +358,41 @@ def evaluate_calc_derivation(
     }
 
 
+def _find_dict_materials_in_text(text: str) -> List[Tuple[str, float]]:
+    """从文本中识别命中的 43 行成本字典材料及单价，按关键词长度降序去重。"""
+    if not text:
+        return []
+    mats = COST_DICT.get("materials", {})
+    sorted_keys = sorted(mats.keys(), key=len, reverse=True)
+    hits: List[Tuple[str, float]] = []
+    occupied: List[Tuple[int, int]] = []
+    for k in sorted_keys:
+        pat = re.compile(r"(?<![A-Za-z0-9])" + re.escape(k) + r"(?![A-Za-z0-9])", re.I)
+        for m in pat.finditer(text):
+            s, e = m.span()
+            if any(not (e <= os_i or s >= oe_i) for os_i, oe_i in occupied):
+                continue
+            occupied.append((s, e))
+            hits.append((k, float(mats[k][0])))
+            break
+    return hits
+
+
+def normalize_mutex_cluster_key(idea: Dict[str, Any]) -> str:
+    """将同互斥族编号（如 MUTEX-LCA-HSLA / MUTEX-LCA-ALU）归一到同一互斥组键 MUTEX-LCA。"""
+    explicit_grp = str(idea.get("mutex_group", "") or "").strip()
+    if explicit_grp:
+        return explicit_grp.upper()
+    raw_clus = str(idea.get("overlap_cluster_id", "") or "").strip()
+    if raw_clus in ("", "STANDALONE", "-"):
+        return str(idea.get("idea_id", "")).strip()
+    up = raw_clus.upper()
+    parts = up.split("-")
+    if up.startswith("MUTEX-") and len(parts) >= 3:
+        return "-".join(parts[:2])
+    return raw_clus
+
+
 def _validate_reasoning_matrix(
     code: str,
     page: Dict[str, Any],
@@ -362,6 +400,7 @@ def _validate_reasoning_matrix(
     valid_parts: Set[str],
     has_teardown: bool,
     teardown_ref: str,
+    safety_critical_parts: Optional[Set[str]] = None,
 ) -> Set[str]:
     """校验 P3-1~P3-5 五维方法论专属结构化 reasoning_matrix Schema，返回合法 reasoning_id 集合。"""
     rm = page.get("reasoning_matrix")
@@ -419,6 +458,16 @@ def _validate_reasoning_matrix(
                     raise ValueError(
                         f"REASONING_SCHEMA_VIOLATION: P3-2 {rid} TRIZ原理 #{p_num} 名称不匹配(应含 {kw_tuple[0]}): {princ_txt}"
                     )
+            if 31 in nums and safety_critical_parts:
+                node_blob = f"{entry.get('target_or_harmful_node', '')} {entry.get('trimmed_part_and_new_carrier_or_improving_worsening_params', '')}"
+                linked_safety = any(
+                    it.get("derived_from_reasoning_id") == rid and (set(it.get("target_part_nos", [])) & safety_critical_parts)
+                    for it in page.get("ideas", [])
+                )
+                if linked_safety or any(sp in node_blob for sp in safety_critical_parts):
+                    raise ValueError(
+                        f"TRIZ_PRINCIPLE_MISMATCH: P3-2 {rid} 禁止对安全关键承力件直接套用 #31 多孔原理"
+                    )
         elif code == "P3-3":
             act = str(entry["benchmark_route_action"]).strip()
             if act not in {"DIRECT_ADOPT", "ADAPT", "AVOID"}:
@@ -434,8 +483,33 @@ def _validate_reasoning_matrix(
             for qk in ("q1_motion", "q2_diff_material", "q3_service", "q4_reg_boundary"):
                 if str(entry[qk]).strip() not in {"Y", "N"}:
                     raise ValueError(f"REASONING_SCHEMA_VIOLATION: P3-4 {rid}.{qk} 必须为 Y/N")
-            if str(entry["ecrs_action"]).strip() not in {"E", "C", "R", "S"}:
+            ecrs_act = str(entry["ecrs_action"]).strip()
+            if ecrs_act not in {"E", "C", "R", "S"}:
                 raise ValueError(f"REASONING_SCHEMA_VIOLATION: P3-4 {rid}.ecrs_action 必须为 E/C/R/S")
+            q1 = str(entry["q1_motion"]).strip()
+            q2 = str(entry["q2_diff_material"]).strip()
+            q3 = str(entry["q3_service"]).strip()
+            q4 = str(entry["q4_reg_boundary"]).strip()
+            if ecrs_act == "E" and any(qv == "Y" for qv in (q1, q2, q3, q4)):
+                raise ValueError(
+                    f"DFMA_ECRS_CONTRADICTION: P3-4 {rid} 存在运动/异材/维修/法规边界(Q1..Q4有Y)时禁止直接消除(E)"
+                )
+            if ecrs_act == "C" and q1 == "Y":
+                raise ValueError(
+                    f"DFMA_ECRS_CONTRADICTION: P3-4 {rid} 存在相对运动需求(q1_motion=Y)时禁止强行刚性合并(C)"
+                )
+        elif code == "P3-5":
+            cur_hits = _find_dict_materials_in_text(str(entry["current_spec"]))
+            cand_hits = _find_dict_materials_in_text(str(entry["candidate_spec"]))
+            delta_txt = str(entry["dict_rate_delta"]).strip()
+            if cur_hits and cand_hits:
+                m_old, p_old = cur_hits[0]
+                m_new, p_new = cand_hits[0]
+                if m_new != m_old and p_new > p_old * 1.05:
+                    if re.match(r"^\s*[-−]|单价下降|材料降价|降价", delta_txt) and not re.search(r"\+|上升|上涨|提高|增本", delta_txt):
+                        raise ValueError(
+                            f"MATERIAL_COST_DIRECTION_VIOLATION: P3-5 {rid} {m_old}({p_old:.2f}/kg)->{m_new}({p_new:.2f}/kg) 为高单价切换，dict_rate_delta={delta_txt!r} 严禁反向标注降价"
+                        )
 
     return r_ids
 
@@ -477,12 +551,12 @@ def _check_phantom_features(
                 f"PHANTOM_FEATURE: {iid} 声称取消/改造表面处理或Logo，但目标件 {t_parts} 上游BOM finish_intent='无' 且 finish_cost=0"
             )
 
-    if re.search(r"(彩色织物|装饰标识段|装饰织物|装饰段|彩色编织|冗余饰条|装饰铭牌|多余饰条)", desc_txt):
+    if re.search(r"(?:取消|去除|省去|砍掉).{0,10}(?:装饰|饰条|铭牌|标识|贴膜|纹理|嵌件|织物)", desc_txt):
         bom_blob = " ".join(
             f"{b.get('part_name','')} {b.get('finish_intent','')} {b.get('function_hint','')} {b.get('note','')}"
             for b in bom_items
         )
-        if not any(tok in bom_blob for tok in ("织物", "彩色", "装饰", "标识段", "饰条", "铭牌")):
+        if not any(tok in bom_blob for tok in ("装饰", "饰条", "铭牌", "标识", "贴膜", "纹理", "嵌件", "织物")):
             raise ValueError(
                 f"PHANTOM_FEATURE: {iid} 声称消减BOM中不存在的装饰/织物/标识特征 (目标件 {t_parts} 无此特征记录)"
             )
@@ -521,6 +595,58 @@ def _check_phantom_features(
                     raise ValueError(f"PHANTOM_FEATURE: {iid} bom_feature_anchor '{attr_k}={av}' 与目标件可视分区不符")
 
 
+def _check_material_cost_direction(
+    idea: Dict[str, Any],
+    snapshot: Dict[str, Any],
+    p1: Dict[str, Any],
+) -> None:
+    """校验材料切换成本方向性：低单价基体材料切高单价材料（如铸铁->铝）不得无量化对冲净算正降本。"""
+    sav = float(idea.get("estimated_saving_pct", 0.0) or 0.0)
+    if sav <= 0 or idea.get("stage1_redline_test_fixture"):
+        return
+    iid = idea["idea_id"]
+    desc_txt = str(idea.get("description", "") or "")
+    deriv_txt = str(idea.get("saving_derivation", "") or "")
+    off_risk = str(idea.get("offsetting_cost_risk", "") or "")
+    off_pct = float(idea.get("offsetting_cost_pct", 0.0) or 0.0)
+
+    snap_by_no = {str(r.get("part_no", "")).strip(): r for r in snapshot.get("bom_rows", []) if str(r.get("part_no", "")).strip()}
+    bom_mats: List[Tuple[str, float]] = []
+    mats_dict = COST_DICT.get("materials", {})
+    for tp in idea.get("target_part_nos", []):
+        for ln in _compute_subtree_lines(tp, p1, snapshot):
+            raw_no = ln["part_no"][5:] if ln["part_no"].startswith("PROC-") and not ln["part_no"].endswith(("-EOL", "-ASSY", "-ED")) else ln["part_no"]
+            b = snap_by_no.get(raw_no) or snap_by_no.get(tp)
+            if b:
+                mg = str(b.get("material_grade", "") or "").strip()
+                for mk, mv in mats_dict.items():
+                    if mk.lower() == mg.lower() or mk in mg:
+                        bom_mats.append((mk, float(mv[0])))
+                        break
+    desc_hits = _find_dict_materials_in_text(desc_txt)
+    if not (bom_mats and desc_hits):
+        return
+    base_min_name, base_min_price = min(bom_mats, key=lambda x: x[1])
+    for cand_name, cand_price in desc_hits:
+        if cand_name == base_min_name:
+            continue
+        if re.search(rf"(?:改用|切换为|替换为|升级为|转为|->|→)\s*{re.escape(cand_name)}", desc_txt, re.I) or (
+            cand_price > base_min_price * 1.15 and re.search(r"(?:切换|替换|替代|改用|轻量化|铸铝)", desc_txt)
+        ):
+            if cand_price > base_min_price * 1.15:
+                has_explicit_offset = (
+                    off_pct > 0.0
+                    and ("COST_DELTA" in deriv_txt.upper() or "-" in deriv_txt)
+                    and re.search(r"单价上涨|单价上升|材料增本|原料涨价|压铸|热处理", off_risk)
+                )
+                if not has_explicit_offset:
+                    raise ValueError(
+                        f"MATERIAL_COST_DIRECTION_VIOLATION: {iid} 拟将低单价基材 {base_min_name}({base_min_price:.2f}/kg) "
+                        f"切换为高单价 {cand_name}({cand_price:.2f}/kg) 却宣称正降本 {sav:.2%}，"
+                        "必须提供结构化 offsetting_cost_pct>0、净减法/COST_DELTA推导与单价上升对冲说明"
+                    )
+
+
 def compute_multiplicative_part_savings(
     ideas: List[Dict[str, Any]],
     p1: Dict[str, Any],
@@ -545,8 +671,7 @@ def compute_multiplicative_part_savings(
         if cap_ci <= 1e-12:
             continue
         part_ratio = min(1.0, sav / cap_ci)
-        raw_clus = str(it.get("overlap_cluster_id", "") or "").strip()
-        clus_key = it["idea_id"] if raw_clus in ("", "STANDALONE", "-") else raw_clus
+        clus_key = normalize_mutex_cluster_key(it)
         for pno in sub_lines:
             c_map = part_clusters.setdefault(pno, {})
             c_map[clus_key] = max(c_map.get(clus_key, 0.0), part_ratio)
@@ -617,6 +742,12 @@ def run_p3(run_dir: str, p3_input_path: str, allow_redline_fixtures: bool = Fals
         for f in p2a.get("functions", [])
         if f.get("is_harmful")
     }
+    safety_critical_parts = {
+        str(r.get("part_no", "")).strip()
+        for r in snapshot.get("bom_rows", [])
+        if str(r.get("part_no", "")).strip()
+        and (str(r.get("safety_reg_flag", "")).strip().upper() == "Y" or str(r.get("safety_critical", "")).strip() == "是")
+    }
 
     pages_out: Dict[str, Dict[str, Any]] = {}
     all_ideas: List[Dict[str, Any]] = []
@@ -678,7 +809,9 @@ def run_p3(run_dir: str, p3_input_path: str, allow_redline_fixtures: bool = Fals
             continue
 
         active_page_cnt += 1
-        page_reasoning_ids = _validate_reasoning_matrix(code, page, all_p2_fn_ids, valid_parts, has_teardown, teardown_ref)
+        page_reasoning_ids = _validate_reasoning_matrix(
+            code, page, all_p2_fn_ids, valid_parts, has_teardown, teardown_ref, safety_critical_parts
+        )
         ideas = list(page.get("ideas", []))
         if len(ideas) < 1:
             raise ValueError(f"{code} 活跃方法页创意数量不足 1 条 (实际 {len(ideas)})")
@@ -772,22 +905,31 @@ def run_p3(run_dir: str, p3_input_path: str, allow_redline_fixtures: bool = Fals
                             f"TARGET_PART_MISMATCH: {iid} 靶点 {fid} 与目标件 {t_parts} 在P2c分配表中无非零交集(严禁跨件蹭靶点)"
                         )
 
-            # Anti-Phantom-Feature verification (ISS-VAVE-03)
+            # Anti-Phantom-Feature verification (ISS-VAVE-03) & Material Cost Direction (V3-T04)
             _check_phantom_features(idea, p1, snapshot)
+            _check_material_cost_direction(idea, snapshot, p1)
 
-            # Offsetting cost risk mandatory disclosure (ISS-VAVE-05)
+            # Offsetting cost risk mandatory disclosure (ISS-VAVE-05 & V3-T04)
             off_risk = str(idea.get("offsetting_cost_risk", "") or "").strip()
             if not off_risk:
                 raise ValueError(f"MISSING_OFFSETTING_RISK: {iid} 缺少伴随增本对冲披露 offsetting_cost_risk")
+            if idea.get("offsetting_cost_pct") is not None:
+                off_pct_val = float(idea["offsetting_cost_pct"])
+                if off_pct_val < 0:
+                    raise ValueError(f"P3_NEGATIVE_OFFSETTING_COST: {iid}.offsetting_cost_pct={off_pct_val} 不得为负")
+                idea["offsetting_cost_pct"] = round(off_pct_val, 6)
 
-            # Structured B/C/LeadTime & B+C Provenance validation (ISS-P3-01 & R2-02)
+            # Structured B/C/LeadTime & B+C Provenance validation (ISS-P3-01, R2-02 & V3-T04)
             for num_k in ("tooling_b_cny", "validation_c_cny", "lead_time_months"):
                 if idea.get(num_k) is not None:
                     nv = float(idea[num_k])
                     if nv < 0:
                         raise ValueError(f"P3_NEGATIVE_INVESTMENT: {iid}.{num_k}={nv} 不得为负")
                     idea[num_k] = round(nv, 4)
-            idea["currency"] = str(idea.get("currency", "CNY") or "CNY").strip()
+            curr = str(idea.get("currency", "CNY") or "CNY").strip().upper()
+            if curr not in ALLOWED_CURRENCIES:
+                raise ValueError(f"UNSUPPORTED_CURRENCY: {iid}.currency={curr!r} 非法，须属 {sorted(ALLOWED_CURRENCIES)}")
+            idea["currency"] = curr
 
             b_raw = float(idea.get("tooling_b_cny") or idea.get("tooling_b_usd") or 0.0)
             c_raw = float(idea.get("validation_c_cny") or idea.get("validation_c_usd") or 0.0)
@@ -795,7 +937,14 @@ def run_p3(run_dir: str, p3_input_path: str, allow_redline_fixtures: bool = Fals
             bc_grade = str(idea.get("bc_cost_grade", "") or "").strip().upper()
             bc_source = str(idea.get("bc_cost_source", "") or "").strip()
             if not bc_grade:
-                bc_grade = "ESTIMATED_ENGINEERING" if has_pos_bc else "ZERO_INVESTMENT"
+                raise ValueError(
+                    f"MISSING_BC_PROVENANCE: {iid} 缺少必填字段 bc_cost_grade "
+                    f"(必须显式声明: {sorted(ALLOWED_BC_GRADES)})"
+                )
+            if not bc_source:
+                raise ValueError(
+                    f"MISSING_BC_PROVENANCE: {iid} 缺少必填字段 bc_cost_source（必须显式写明报价单号/工程类比依据/零投资工艺依据）"
+                )
             if bc_grade not in ALLOWED_BC_GRADES:
                 raise ValueError(f"BC_PROVENANCE_ERROR: {iid}.bc_cost_grade={bc_grade!r} 非法，须属 {sorted(ALLOWED_BC_GRADES)}")
             if bc_grade == "QUOTED_VENDOR":
@@ -807,11 +956,6 @@ def run_p3(run_dir: str, p3_input_path: str, allow_redline_fixtures: bool = Fals
             elif bc_grade == "ZERO_INVESTMENT":
                 if has_pos_bc:
                     raise ValueError(f"BC_PROVENANCE_ERROR: {iid} B+C={b_raw + c_raw:.2f} > 0，不得标为 ZERO_INVESTMENT")
-                if not bc_source:
-                    bc_source = "无新增模具及台架试验投资（仅工艺/设计参数调整）"
-            else:  # ESTIMATED_ENGINEERING
-                if not bc_source:
-                    bc_source = "工程类比预估（尚未取得供应商/试验室正式报价，立项前须正式核价）"
             idea["bc_cost_grade"] = bc_grade
             idea["bc_cost_source"] = bc_source
 
@@ -909,6 +1053,10 @@ def run_p3(run_dir: str, p3_input_path: str, allow_redline_fixtures: bool = Fals
         })
 
     # Adaptive independent-cluster target coverage verification
+    if len(waived_pages) > MAX_WAIVED_PAGES:
+        raise ValueError(
+            f"P3_EXCESSIVE_WAIVERS: P3 豁免方法论页数量={len(waived_pages)} 超过上限 {MAX_WAIVED_PAGES} 页"
+        )
     required_targets = [
         d["fn_id"] for d in p2c["function_diagnosis"] if d["channel"] in ("LV-A", "LV-B", "ELIM")
     ] + list(p2a.get("harmful_ids", []))
@@ -925,7 +1073,7 @@ def run_p3(run_dir: str, p3_input_path: str, allow_redline_fixtures: bool = Fals
         matching_ideas = [it for it in all_ideas if tgt in it.get("target_fn_ids", [])]
         coverage[tgt] = len(matching_ideas)
         clusters = {
-            (it["idea_id"] if str(it.get("overlap_cluster_id", "") or "").strip() in ("", "STANDALONE", "-") else str(it["overlap_cluster_id"]).strip())
+            normalize_mutex_cluster_key(it)
             for it in matching_ideas
             if not it.get("stage1_redline_test_fixture")
         }

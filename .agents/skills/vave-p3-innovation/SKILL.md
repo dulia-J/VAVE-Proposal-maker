@@ -24,8 +24,8 @@ description: >-
 1. **逐页完成 `P3-1 ~ P3-5` 结构化深度推理（或合法 `APPLICABILITY_WAIVER`）**：
    - 活跃页必须包含 `§A` 上游弹药包、`§B` 方法论专属结构化 `reasoning_matrix`（`list[dict]` 含 `reasoning_id`，禁口号字符串）、`§C` 标准化创意（`>=1` 条，含四级因果血缘 `source_p2_channel`/`fast_route_ref`/`derived_from_reasoning_id`/`bom_feature_anchor` 及 `offsetting_cost_risk`，严禁生产池混入 `REJECT-TEST` 废案）；
    - `P3-3` 若无实件拆解测绘报告，严禁伪造竞品实测数据，必须挂载 `YS_NO_TEARDOWN_TRUTH`；
-   - 所有创意必须绑定当前 BOM 真实件号（与 `target_fn_ids` 在 P2c 有非零交集）、通过 `Anti-Phantom-Feature` 校验、并给出可通过 AST 机算的 `CALC:` `saving_derivation` 公式，统一挂载 `YS_NO_CAL_CLOSED`。
+   - 所有创意必须绑定当前 BOM 真实件号（与 `target_fn_ids` 在 P2c 有非零交集）、通过 `Anti-Phantom-Feature` 与材料成本方向性校验（高单价切换须有量化对冲）、显式提供 `bc_cost_grade`/`bc_cost_source`、给出可通过精确件号 AST 机算的 `CALC:` `saving_derivation` 公式，统一挂载 `YS_NO_CAL_CLOSED`（`WAIVED` 页上限 `<= 2` 页）。
 2. **发散期零淘汰汇聚至 `P3-6`**：
    `python .agents/skills/vave-p3-innovation/scripts/p3_pool_aggregator.py --run-dir outputs/audit_trail/<run_id> --p3-input <p3_input.json>`
    - 自动检验所有 `LV-A / LV-B / ELIM / H*` 靶点独立簇自适应覆盖、标出 `overlap_cluster_id` 并计算同零件乘法衰减汇总。
-3. **P3 独立质检放行**：调用 `vave-qa-gatekeeper` 对 `P3` 签发 `gate_report.json (PASS)`（含防污染扫描）。
+3. **P3 独立质检放行**：必须由**独立只读 QA 子代理**运行 `vave-qa-gatekeeper` 对 `P3` 签发 `gate_report.json (PASS)`（含材料成本方向性、增本扣减、B+C 数据来源及防污染盲审）。

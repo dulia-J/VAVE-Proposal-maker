@@ -9,6 +9,7 @@ VAVE 独立质检只读真源规格与 JSON Schema 校验器 (`qa_independent_sp
 from __future__ import annotations
 
 import ast
+import hashlib
 import json
 import os
 import re
@@ -20,9 +21,245 @@ TRACE_SHEET_NAME = "全量过程与证据溯源页"
 FINAL_SHEET_NAME = TRACE_SHEET_NAME
 LEDGER_SHEET_NAME = TRACE_SHEET_NAME
 TRACK_A_MODES = {"COST_L1", "COST_L1_MIXED", "COST_L2"}
+QA_FROZEN_WEIGHTS = [0.30, 0.25, 0.20, 0.15, 0.10]
 EVIDENCE_RE = re.compile(r"^(INPUT|DICT|SOP|CALC|RESEARCH):.+")
 ALLOWED_BC_GRADES = {"QUOTED_VENDOR", "ESTIMATED_ENGINEERING", "ZERO_INVESTMENT"}
 BC_QUOTE_SOURCE_RE = re.compile(r"^(QUOTE|INPUT|CONTRACT|RESEARCH):.+")
+QA_COST_DICT: Dict[str, Any] = {
+    "materials": {
+        "HSS-590": (6.20, 2.00, 1),
+        "CRS-DC04": (5.60, 2.00, 0),
+        "SAPH440": (5.90, 2.00, 1),
+        "CRS-SAPH440": (5.90, 2.00, 1),
+        "PA66-GF30": (26.00, 0.00, 0),
+        "POM-M90": (22.00, 0.00, 0),
+        "CuSn6": (78.00, 45.00, 0),
+        "EPDM": (24.00, 0.00, 0),
+        "SAPH440+POM": (14.50, 0.50, 1),
+        "Mild 140/270": (6.30, 2.00, 0),
+        "BH 280/400": (6.77, 2.00, 0),
+        "HSLA 350/450": (7.78, 2.00, 1),
+        "DP 350/600": (8.06, 2.00, 1),
+        "DP 500/800": (8.39, 2.00, 1),
+        "DP 700/1000": (8.87, 2.00, 1),
+        "Cast Iron": (10.15, 2.00, 0),
+        "Al-6061": (17.33, 9.50, 0),
+        "Al-A356": (18.50, 9.50, 0),
+        "Al-ADC12": (18.00, 9.00, 0),
+        "Mg-AM60B": (33.71, 14.00, 0),
+        "Mg-AZ91D": (33.71, 14.00, 0),
+        "PP": (11.50, 0.00, 0),
+        "PP-TD20": (13.50, 0.00, 0),
+        "ABS": (15.00, 0.00, 0),
+        "PC-ABS": (22.50, 0.00, 0),
+        "PBT-GF30": (24.00, 0.00, 0),
+        "Cu-Wire": (68.00, 48.00, 0),
+        "Al-Wire": (24.00, 12.00, 0),
+        "PU-Foam": (20.00, 0.00, 0),
+        "Glass-Fiber-SMC": (28.00, 0.00, 0),
+    },
+    "process": {
+        "stamping": (0.72, 0.45, 0.03, 0.15, 0.05),
+        "injection": (0.95, 0.65, 0.04, 0.00, 0.00),
+        "stamping_overmold": (0.78, 0.85, 0.03, 0.15, 0.05),
+        "molding": (0.90, 0.70, 0.02, 0.00, 0.00),
+        "die_casting": (0.85, 0.70, 0.03, 0.00, 0.00),
+        "casting": (0.85, 0.75, 0.03, 0.00, 0.00),
+        "machining": (0.65, 0.85, 0.04, 0.10, 0.00),
+        "forging": (0.75, 0.80, 0.03, 0.12, 0.04),
+        "extrusion": (0.88, 0.50, 0.02, 0.00, 0.00),
+        "wire_harness": (0.94, 0.90, 0.02, 0.00, 0.00),
+        "electronic_assy": (0.96, 1.10, 0.02, 0.00, 0.00),
+        "blow_molding": (0.90, 0.60, 0.02, 0.00, 0.00),
+        "foam_molding": (0.92, 0.55, 0.01, 0.00, 0.00),
+        "thermoforming": (0.85, 0.55, 0.02, 0.00, 0.00),
+    },
+    "finish": {
+        "电泳": 18.00,
+        "电泳黑": 18.00,
+        "磷化": 6.00,
+        "电镀锌": 22.00,
+        "镀锌": 22.00,
+        "热镀锌": 20.00,
+        "达克罗": 32.00,
+        "渗碳发黑": 28.00,
+        "局部镀银": 165.00,
+        "局部镀锡": 28.00,
+        "镀镍": 38.00,
+        "阳极氧化": 26.00,
+        "喷粉": 16.00,
+        "喷漆": 30.00,
+        "钝化": 10.00,
+        "三防漆": 24.00,
+        "激光蚀刻Logo": 35.00,
+        "无": 0.00,
+    },
+    "process_ref_basis": {
+        "stamping": (6.00, 0.25),
+        "stamping_overmold": (12.00, 0.60),
+        "injection": (18.00, 0.40),
+        "molding": (20.00, 0.30),
+        "die_casting": (18.00, 1.20),
+        "casting": (12.00, 1.50),
+        "machining": (16.00, 1.80),
+        "forging": (10.00, 1.20),
+        "extrusion": (18.00, 0.50),
+        "wire_harness": (14.00, 2.50),
+        "electronic_assy": (22.00, 3.00),
+        "blow_molding": (14.00, 0.45),
+        "foam_molding": (16.00, 0.40),
+        "thermoforming": (14.00, 0.40),
+    },
+    "coating_context_factors": {
+        "STANDALONE_RACK": 1.00,
+        "BIW_IMMERSION": 0.25,
+    },
+    "bop_keywords": [
+        ("BUSH-NYLON", 0.55),
+        ("PIN-HINGE", 1.50),
+        ("ACTUATOR", 22.00),
+        ("CLUSTER", 160.00),
+        ("SPEAKER", 15.00),
+        ("BEARING", 12.00),
+        ("CALIPER", 85.00),
+        ("WELDNUT", 0.45),
+        ("SENSOR", 18.00),
+        ("AUDIO", 150.00),
+        ("MOTOR", 14.50),
+        ("RELAY", 8.50),
+        ("VALVE", 16.00),
+        ("HARN", 35.00),
+        ("CONN", 2.20),
+        ("BOLT", 0.95),
+        ("BUSH", 1.80),
+        ("BUMP", 0.80),
+        ("CLIP", 0.35),
+        ("FUSE", 28.00),
+        ("PUMP", 45.00),
+        ("SEAL", 3.20),
+        ("SCR", 0.18),
+        ("SPR", 0.60),
+        ("PIN", 1.50),
+        ("BAT", 180.00),
+        ("ECU", 120.00),
+        ("ECM", 135.00),
+        ("OBC", 145.00),
+        ("PCB", 32.00),
+        ("SW", 2.40),
+    ],
+}
+
+
+def qa_verify_baseline_lock(repo_root: str) -> Tuple[str, List[str]]:
+    """独立核验 V3 基线资产锁清单 (.agents/skills/vave-qa-gatekeeper/references/baseline_hashes.json) 哈希。"""
+    lock_p = os.path.join(repo_root, ".agents", "skills", "vave-qa-gatekeeper", "references", "baseline_hashes.json")
+    if not os.path.isfile(lock_p):
+        lock_p = os.path.join(repo_root, "outputs", "audit_trail", "baseline_hashes.json")
+    if not os.path.isfile(lock_p):
+        return "MISSING_LOCK", [f"missing_baseline_hashes_json({lock_p})"]
+    with open(lock_p, "r", encoding="utf-8") as fp:
+        data = json.load(fp)
+    if not isinstance(data, dict) or not data:
+        return "CORRUPT_LOCK", ["empty_baseline_hashes_json"]
+    mismatches: List[str] = []
+    for rel_p, exp_hash in data.items():
+        abs_p = rel_p if os.path.isabs(rel_p) else os.path.join(repo_root, rel_p)
+        if not os.path.isfile(abs_p):
+            mismatches.append(f"missing_baseline_asset:{rel_p}")
+            continue
+        h = hashlib.sha256()
+        with open(abs_p, "rb") as fbin:
+            for blk in iter(lambda: fbin.read(65536), b""):
+                h.update(blk)
+        if h.hexdigest() != str(exp_hash).strip():
+            mismatches.append(f"baseline_tampered:{rel_p}")
+    return ("LOCKED_VERIFIED" if not mismatches else "LOCK_VIOLATION"), mismatches
+
+
+QA_BATCH_COATING_FAMILIES = {
+    "电泳": "ED",
+    "电泳黑": "ED",
+    "喷粉": "POWDER",
+    "喷漆": "PAINT",
+    "磷化": "PHOS",
+    "阳极氧化": "ANODIZE",
+}
+
+
+def qa_recompute_p1_from_snapshot(
+    snapshot: Dict[str, Any],
+    p0: Dict[str, Any],
+    p1: Dict[str, Any],
+) -> List[str]:
+    """从 P0/input_snapshot.json 独立重算 P1 四段式成本(含L1整件涂装去重)与直接报价，验证与 p1_cost_baseline.json 一致性。"""
+    errs: List[str] = []
+    p1_by_no = {str(x["part_no"]).strip(): x for x in p1.get("lines", [])}
+    tg = p0.get("target_group", {})
+    l1_node = tg.get("l1", {})
+    l1_fin = str(l1_node.get("finish_intent") or "").strip()
+    l1_fin_family = QA_BATCH_COATING_FAMILIES.get(l1_fin)
+    leaves = tg.get("leaf_parts", [])
+    ctx = p0.get("context", {})
+    coat_ctx = str(p1.get("coating_context") or ctx.get("coating_context") or "STANDALONE_RACK").strip().upper()
+    coat_fac = float(QA_COST_DICT["coating_context_factors"].get(coat_ctx, 1.0))
+
+    for lp in leaves:
+        pno = str(lp.get("part_no", "")).strip()
+        if pno not in p1_by_no:
+            errs.append(f"missing_leaf_in_p1:{pno}")
+            continue
+        line = p1_by_no[pno]
+        qty = float(lp.get("cumulative_qty") or lp.get("qty_per_parent") or 1.0)
+        has_dq = (lp.get("unit_cost_cny") is not None and float(lp.get("unit_cost_cny") or 0.0) > 0 and bool(str(lp.get("cost_source", "") or "").strip()))
+        if has_dq:
+            exp_ext = round(float(lp["unit_cost_cny"]) * qty, 4)
+            if abs(float(line.get("est_index") or 0.0) - exp_ext) > max(0.02, 0.01 * exp_ext):
+                errs.append(f"dq_est_mismatch:{pno}({line.get('est_index')}!={exp_ext})")
+            continue
+        if lp.get("make_or_buy") == "外购BOP":
+            up_no = pno.upper()
+            hit_p = next((pr for kw, pr in QA_COST_DICT["bop_keywords"] if kw in up_no), None)
+            if hit_p is None:
+                errs.append(f"bop_dict_miss:{pno}")
+            else:
+                exp_bop = round(hit_p * qty, 4)
+                if abs(float(line.get("bop_or_assy") or 0.0) - exp_bop) > 0.05:
+                    errs.append(f"bop_cost_mismatch:{pno}({line.get('bop_or_assy')}!={exp_bop})")
+            continue
+        mg = str(lp.get("material_grade", "")).strip()
+        pf = str(lp.get("process_family", "")).strip()
+        fi = str(lp.get("finish_intent", "")).strip()
+        if mg not in QA_COST_DICT["materials"] or pf not in QA_COST_DICT["process"] or fi not in QA_COST_DICT["finish"]:
+            errs.append(f"dict_miss:{pno}({mg}/{pf}/{fi})")
+            continue
+        p_mat, p_scrap, is_hss = QA_COST_DICT["materials"][mg]
+        eta, k_base, k_hole, k_hss, k_thick = QA_COST_DICT["process"][pf]
+        ref_r, base_fee = QA_COST_DICT["process_ref_basis"][pf]
+        net_wt = float(lp.get("unit_net_wt_kg") or 0.0) * qty
+        gross_wt = net_wt / eta
+        exp_mat = round(gross_wt * p_mat - (gross_wt - net_wt) * p_scrap, 6)
+        holes = float(lp.get("hole_count") or 0.0)
+        thick = float(lp.get("thickness_mm") or 0.0)
+        holes_eff = min(holes, 10.0) + max(0.0, min(holes - 10.0, 20.0)) * 0.4 + max(0.0, holes - 30.0) * 0.1
+        k_dyn = k_base + min(0.45, k_hole * holes_eff) + (k_hss if is_hss else 0.0) + (k_thick if thick > 1.5 else 0.0)
+        exp_proc = (gross_wt * ref_r * k_dyn) + (qty * base_fee)
+        if lp.get("tooling_cost_cny") and float(lp["tooling_cost_cny"]) > 0:
+            q_vol = float(ctx.get("annual_volume_q") or 0.0)
+            life_l = float(ctx.get("remaining_life_l") or 0.0)
+            if q_vol > 0 and life_l > 0:
+                exp_proc += float(lp["tooling_cost_cny"]) / (q_vol * life_l)
+        fin_fam = QA_BATCH_COATING_FAMILIES.get(fi)
+        if fi != "无" and l1_fin_family is not None and fin_fam == l1_fin_family:
+            exp_fin = 0.0
+        else:
+            exp_fin = round((float(lp.get("surface_area_m2") or 0.0) * qty) * QA_COST_DICT["finish"][fi], 6)
+        if abs(float(line.get("mat_cost") or 0.0) - exp_mat) > max(0.05, 0.01 * max(exp_mat, 1.0)):
+            errs.append(f"mat_recompute_mismatch:{pno}({line.get('mat_cost')}!={exp_mat:.4f})")
+        if abs(float(line.get("proc_cost") or 0.0) - exp_proc) > max(0.05, 0.01 * max(exp_proc, 1.0)):
+            errs.append(f"proc_recompute_mismatch:{pno}({line.get('proc_cost')}!={exp_proc:.4f})")
+        if abs(float(line.get("finish_cost") or 0.0) - exp_fin) > max(0.05, 0.01 * max(exp_fin, 1.0)):
+            errs.append(f"fin_recompute_mismatch:{pno}({line.get('finish_cost')}!={exp_fin:.4f})")
+    return errs
 
 SUMMARY_EXPECTED_HEADERS: List[str] = [
     "提案包编号",
@@ -119,7 +356,7 @@ _PCT_RE = re.compile(r"(?<![A-Za-z0-9_])(\d+(?:\.\d+)?)\s*%")
 def qa_official_aiag_vda_ap(s_val: int, o_val: int, d_val: int) -> str:
     """独立 AIAG-VDA 2019 DFMEA 官方 Action Priority (H/M/L) 查表，零 RPN 混同。"""
     if s_val >= 9:
-        if o_val >= 8:
+        if o_val >= 6:
             return "H"
         if o_val >= 4:
             return "H" if d_val >= 2 else "M"
@@ -142,6 +379,8 @@ def qa_official_aiag_vda_ap(s_val: int, o_val: int, d_val: int) -> str:
         if o_val >= 8:
             return "H" if d_val >= 5 else "M"
         if o_val >= 6:
+            if d_val >= 7:
+                return "H"
             return "M" if d_val >= 2 else "L"
         if o_val >= 4:
             return "M" if d_val >= 7 else "L"
@@ -274,16 +513,30 @@ def qa_evaluate_stage1_redline(
             re.I,
         )
     ) and not explicit_unsafe_thin
+    cae_or_proof = bool(
+        idea.get("structural_equivalence_proof")
+        or re.search(
+            r"(CAE|FEA|仿真|刚度校核|疲劳校核|台架验证|结构校核|等效截面计算|stiffness\s+match|fe\s+analysis)",
+            desc,
+            re.I,
+        )
+    )
     if idea.get("uncompensated_safety_thinning") is True or (
-        hits_safety_part and (explicit_unsafe_thin or (thinning_hit and not has_comp and not non_load_only))
+        hits_safety_part and (explicit_unsafe_thin or (thinning_hit and not non_load_only and not (has_comp and cae_or_proof)))
     ):
         return "REJECT", f"违反安全法规件零无补偿削弱红线(R-SAF-01): {sorted(t_parts & safety_parts)}"
 
+    dyn_bolt_pats = re.findall(r"\d+\s*[×x*]\s*M\d+", context_redlines or "", re.I)
+    dyn_bolt_hit = any(
+        re.search(rf"(?:取消|移动|变更|更改|调整|remove|relocate|modify).{{0,16}}{re.escape(bp)}", desc, re.I)
+        for bp in dyn_bolt_pats
+    )
     if (
         idea.get("frozen_hardpoint_violation") is True
         or idea.get("envelope_interference") is True
+        or dyn_bolt_hit
         or re.search(
-            r"(取消|移动|变更|取消原|偏移|更改).*(3×M6|4×M10|冻结硬点|车身硬点|安装硬点|定位硬点|运动硬点|儿童座椅锚点|域控接口定义|转向柱硬点)",
+            r"(取消|移动|变更|取消原|偏移|更改).*(冻结硬点|车身硬点|安装硬点|定位硬点|运动硬点|安全锚点|接口定义|硬点)",
             desc,
         )
         or re.search(r"(包络超界|机械运动干涉|突破冻结边界)", desc)
@@ -304,20 +557,20 @@ def qa_evaluate_stage1_redline(
     if (
         idea.get("regulation_violation") is True
         or re.search(
-            r"(取消IP65|取消IP67|取消IP6K9K|放弃碰撞|跳过GB15086|跳过ECE|跳过FMVSS|违反FMVSS|违反IIHS|违反ISO\s*26262|跳过EMC|违反EMC|取消EMC屏蔽|违反UL\s*94|取消阻燃|降低绝缘耐压|引发热失控|取消主散热|取消接地|取消防腐|省去电泳|取消安全锚点)",
+            r"(取消IP65|取消IP67|取消IP6K9K|放弃碰撞|跳过强制国标|跳过安全法规|跳过ECE|跳过FMVSS|违反FMVSS|违反IIHS|违反ISO\s*26262|跳过EMC|违反EMC|取消EMC屏蔽|违反UL\s*94|取消阻燃|降低绝缘耐压|引发热失控|取消主散热|取消接地|取消主防腐|取消安全锚点)",
             desc,
             re.I,
         )
         or re.search(
             r"(?:skip|waive|bypass|violate|omit|remove|cancel|drop|downgrade)\s+(?:[\w\-]+\s+){0,3}"
-            r"(?:FMVSS|ECE|GB\s*15086|ISO\s*26262|IIHS|NCAP|IP65|IP67|IP6K9K|UL\s*94|EMC|CISPR|crash\s+test|flame\s+retard\w*|insulation|grounding|thermal\s+runaway|corrosion\s+protection|e-?coat)",
+            r"(?:FMVSS|ECE|ISO\s*26262|IIHS|NCAP|IP65|IP67|IP6K9K|UL\s*94|EMC|CISPR|crash\s+test|flame\s+retard\w*|insulation|grounding|thermal\s+runaway|corrosion\s+protection|e-?coat)",
             desc,
             re.I,
         )
     ):
         return "REJECT", f"违反强制法规与质量底线(R-REG-01): {context_redlines}"
 
-    for std_code in re.findall(r"(?:GB|ECE|FMVSS|ISO|CISPR|UL)\s*[A-Z0-9\-]*\d+", context_redlines or "", re.I):
+    for std_code in re.findall(r"(?:GB/T|GB|ECE|FMVSS|ISO|CISPR|UL|SAE|QC/T)\s*[A-Z0-9\-]*\d+", context_redlines or "", re.I):
         compact = re.sub(r"\s+", r"\\s*", re.escape(std_code.strip()))
         if re.search(rf"(?:跳过|违反|取消|放弃|skip|waive|bypass|violate|omit|remove|cancel|drop)\s*{compact}", desc, re.I):
             return "REJECT", f"违反上下文卡指定强制标准({std_code}): {context_redlines}"
@@ -337,19 +590,65 @@ def qa_expected_cost_score_band(saving_pct: float) -> int:
     return 5
 
 
+def qa_expected_investment_score_band(
+    b_cny: float,
+    c_cny: float,
+    saving_pct: float,
+    cost_mode: str,
+    baseline_unit_cost_cny: Optional[float],
+    annual_volume_q: float,
+    max_payback_months: float,
+) -> Optional[int]:
+    bc = float(b_cny) + float(c_cny)
+    if bc <= 1e-6:
+        return 5
+    if cost_mode in TRACK_A_MODES and baseline_unit_cost_cny is not None and annual_volume_q > 0:
+        ann_sav = float(baseline_unit_cost_cny) * max(float(saving_pct), 0.0) * float(annual_volume_q)
+        if ann_sav <= 1e-6:
+            return 1
+        pb_m = bc / (ann_sav / 12.0)
+        ref_pb = max(float(max_payback_months or 12.0), 12.0)
+        if pb_m <= min(6.0, 0.35 * ref_pb):
+            return 5
+        if pb_m <= min(12.0, 0.65 * ref_pb):
+            return 4
+        if pb_m <= ref_pb:
+            return 3
+        if pb_m <= 1.5 * ref_pb:
+            return 2
+        return 1
+    return None
+
+
+def qa_expected_leadtime_score_band(lt_months: float) -> int:
+    if lt_months <= 1.5:
+        return 5
+    if lt_months <= 3.0:
+        return 4
+    if lt_months <= 6.0:
+        return 3
+    if lt_months <= 9.0:
+        return 2
+    return 1
+
+
 def qa_validate_scoring_anchors(
     row: Dict[str, Any],
     idea: Dict[str, Any],
     matched_fmeas: List[Dict[str, Any]],
+    cost_mode: str = "COST_L3",
+    baseline_unit_cost_cny: Optional[float] = None,
+    annual_volume_q: float = 0.0,
+    max_payback_months: float = 12.0,
 ) -> None:
-    """独立核验五维降本分/风控分客观锚点一致性。"""
+    """独立核验全 5 维收紧版客观评分锚点一致性。"""
     iid = row["idea_id"]
     scores = [int(s) for s in row["scores"]]
     sav = float(idea.get("estimated_saving_pct", 0.0) or 0.0)
     exp_cost = qa_expected_cost_score_band(sav)
-    if (sav <= 0.0 and scores[0] >= 4) or abs(scores[0] - exp_cost) > 2:
+    if (sav <= 0.0 and scores[0] >= 4) or abs(scores[0] - exp_cost) > 1:
         raise ValueError(
-            f"SCORE_ANCHOR_VIOLATION: {iid} 降本得分={scores[0]} 与 P3 降幅 {sav*100:.2f}% (参考档={exp_cost}) 严重矛盾"
+            f"SCORE_ANCHOR_VIOLATION: {iid} 降本得分={scores[0]} 与 P3 降幅 {sav*100:.2f}% (参考档={exp_cost}) 偏差超 ±1"
         )
 
     high_unverified = [
@@ -362,10 +661,38 @@ def qa_validate_scoring_anchors(
         )
         and "YS_NO_TEST_TRUTH" in str(fm.get("yellow_sign", ""))
     ]
-    if high_unverified and scores[1] >= 5:
+    if high_unverified and scores[1] >= 4:
         raise ValueError(
-            f"SCORE_ANCHOR_VIOLATION: {iid} 关联未实测高危 FMEA {high_unverified}，风控维度严禁打 5/5"
+            f"SCORE_ANCHOR_VIOLATION: {iid} 关联未实测高危 FMEA {high_unverified}，风控维度严禁打 {scores[1]}/5 (上限3/5)"
         )
+
+    b_cny = float(row.get("tooling_b_cny") or idea.get("tooling_b_cny") or 0.0)
+    c_cny = float(row.get("validation_c_cny") or idea.get("validation_c_cny") or 0.0)
+    exp_inv = qa_expected_investment_score_band(
+        b_cny, c_cny, sav, cost_mode, baseline_unit_cost_cny, annual_volume_q, max_payback_months
+    )
+    if exp_inv is not None and abs(scores[2] - exp_inv) > 1:
+        raise ValueError(
+            f"SCORE_ANCHOR_VIOLATION: {iid} 投资得分={scores[2]} 与参考档={exp_inv} 偏差超 ±1"
+        )
+    if exp_inv is None and (b_cny + c_cny) >= 500000 and scores[2] >= 5:
+        raise ValueError(f"SCORE_ANCHOR_VIOLATION: {iid} 高额未定单价B+C={b_cny+c_cny:,.0f} 禁打 5/5")
+
+    lt_raw = idea.get("lead_time_months")
+    if lt_raw is not None:
+        exp_lt = qa_expected_leadtime_score_band(float(lt_raw))
+        if abs(scores[3] - exp_lt) > 1:
+            raise ValueError(
+                f"SCORE_ANCHOR_VIOLATION: {iid} 周期得分={scores[3]} 与 {float(lt_raw):.1f}月 (参考档={exp_lt}) 偏差超 ±1"
+            )
+
+    desc_txt = f"{row.get('summary', '')} {idea.get('description', '')}"
+    if (
+        re.search(r"(?:新增|增加)(?:[\w\-]*)(?:工序|步骤|零件|紧固件|热处理|工装步骤)", desc_txt)
+        and not re.search(r"(?:合并|消除|取消|减少零件|一体化|少件化)", desc_txt)
+        and scores[4] >= 5
+    ):
+        raise ValueError(f"SCORE_ANCHOR_VIOLATION: {iid} 新增工序/零件却无少件合并，DFMA严禁打5/5")
 
 
 def qa_compute_cum_qty_map(snapshot: Dict[str, Any], assy_no: str) -> Dict[str, float]:
@@ -534,10 +861,7 @@ def qa_verify_calc(
                 "finish_cost": sum(x["finish_cost"] for x in sub_l),
                 "bop_or_assy": sum(x["bop_or_assy"] for x in sub_l),
             }
-        cands = [ln for ln in p1_lines if tok in ln["part_no"]]
-        if len(cands) == 1:
-            return cands[0]
-        raise ValueError(f"unknown part {tok}")
+        raise ValueError(f"unknown exact part {tok}")
 
     def fn_ci(tok: str, inline_v: Optional[float] = None) -> float:
         act = float(resolve(tok)["ci_share"])
@@ -574,12 +898,75 @@ def qa_verify_calc(
     return calc_val, sum(cap_lines.values())
 
 
+def qa_normalize_mutex_cluster_key(idea: Dict[str, Any]) -> str:
+    explicit_grp = str(idea.get("mutex_group", "") or "").strip()
+    if explicit_grp:
+        return explicit_grp.upper()
+    raw = str(idea.get("overlap_cluster_id", "") or "").strip()
+    if raw in ("", "STANDALONE", "-", "—"):
+        return str(idea.get("idea_id", "")).strip()
+    up = raw.upper()
+    parts = up.split("-")
+    if up.startswith("MUTEX-") and len(parts) >= 3:
+        return "-".join(parts[:2])
+    return raw
+
+
+_QA_PART_DERIV_RE = re.compile(
+    r"\b(CI|MAT_CI|PROC_CI|FINISH_CI|BOP_CI|MAT_RATIO|PROC_RATIO|FINISH_RATIO)\s*\(\s*([^()\"'=]+?)(?:=[^()]*)?\s*\)"
+)
+
+
+def _qa_allocate_saving_by_part(
+    idea: Dict[str, Any],
+    sub_lines: Dict[str, float],
+    p1: Dict[str, Any],
+    snapshot: Dict[str, Any],
+) -> Dict[str, float]:
+    sav = float(idea.get("estimated_saving_pct", 0.0) or 0.0)
+    cap_ci = sum(sub_lines.values())
+    if cap_ci <= 1e-12 or not sub_lines:
+        return {}
+    if len(sub_lines) == 1:
+        only_p = next(iter(sub_lines))
+        return {only_p: min(1.0, sav / cap_ci)}
+    deriv = str(idea.get("saving_derivation", "") or "").strip()
+    tokens = [m.group(2).strip() for m in _QA_PART_DERIV_RE.finditer(deriv)]
+    if len(set(tokens)) >= 2:
+        part_weights: Dict[str, float] = {}
+        for m in _QA_PART_DERIV_RE.finditer(deriv):
+            tok = m.group(2).strip()
+            tok_lines = qa_subtree_lines(tok, p1, snapshot)
+            if not tok_lines:
+                continue
+            prefix = deriv[: m.start()]
+            coef_m = re.search(r"(\d+(?:\.\d+)?)\s*\*\s*$", prefix)
+            coef = float(coef_m.group(1)) if coef_m else 1.0
+            for ln in tok_lines:
+                pno = ln["part_no"]
+                if pno in sub_lines:
+                    part_weights[pno] = part_weights.get(pno, 0.0) + coef * float(ln["ci_share"])
+        w_sum = sum(part_weights.values())
+        if w_sum > 1e-12:
+            res: Dict[str, float] = {}
+            for pno, ci_v in sub_lines.items():
+                if ci_v <= 1e-12:
+                    continue
+                share = (part_weights.get(pno, 0.0) / w_sum) * sav
+                if share > 0:
+                    res[pno] = min(1.0, share / ci_v)
+            if res:
+                return res
+    uniform_ratio = min(1.0, sav / cap_ci)
+    return {pno: uniform_ratio for pno in sub_lines}
+
+
 def qa_compute_multiplicative_savings(
     ideas: List[Dict[str, Any]],
     p1: Dict[str, Any],
     snapshot: Dict[str, Any],
 ) -> Tuple[float, float, List[Dict[str, Any]]]:
-    """独立实现同件同源聚类去重 + 乘法衰减 1 - Π(1 - r_k)。"""
+    """独立实现按 CALC 分件归因 + 同互斥族聚类去重 + 乘法衰减 1 - Π(1 - r_k)。"""
     p1_by_no = {x["part_no"]: x for x in p1.get("lines", [])}
     part_clusters: Dict[str, Dict[str, float]] = {}
     raw_linear = 0.0
@@ -595,15 +982,13 @@ def qa_compute_multiplicative_savings(
         for tp in it.get("target_part_nos", []):
             for ln in qa_subtree_lines(tp, p1, snapshot):
                 sub_lines[ln["part_no"]] = float(ln["ci_share"])
-        cap_ci = sum(sub_lines.values())
-        if cap_ci <= 1e-12:
+        per_part_ratios = _qa_allocate_saving_by_part(it, sub_lines, p1, snapshot)
+        if not per_part_ratios:
             continue
-        part_ratio = min(1.0, sav / cap_ci)
-        raw_clus = str(it.get("overlap_cluster_id", "") or "").strip()
-        ckey = str(it.get("idea_id", "")).strip() if raw_clus in ("", "STANDALONE", "-", "—") else raw_clus
-        for pno in sub_lines:
+        ckey = qa_normalize_mutex_cluster_key(it)
+        for pno, ratio in per_part_ratios.items():
             c_map = part_clusters.setdefault(pno, {})
-            c_map[ckey] = max(c_map.get(ckey, 0.0), part_ratio)
+            c_map[ckey] = max(c_map.get(ckey, 0.0), ratio)
 
     breakdown: List[Dict[str, Any]] = []
     net_total = 0.0
@@ -709,6 +1094,9 @@ def validate_phase_input_schema(phase: str, payload: Any, run_dir: Optional[str]
                 mat = ex.get("upper_triangle")
                 if not isinstance(mat, list) or not mat or not all(isinstance(r, list) and len(r) == len(mat) for r in mat):
                     errs.append(f"[P2.p2b] experts[{i}].upper_triangle 必须为非空 N×N 方阵")
+                r1_mat = ex.get("round1_upper_triangle")
+                if not isinstance(r1_mat, list) or not r1_mat or not all(isinstance(r, list) and len(r) == len(r1_mat) for r in r1_mat):
+                    errs.append(f"[P2.p2b] experts[{i}].round1_upper_triangle 必须为非空 N×N 初始矩阵")
 
         allocs = payload["p2c"].get("allocations")
         if not isinstance(allocs, list) or not allocs:
@@ -747,6 +1135,7 @@ def validate_phase_input_schema(phase: str, payload: Any, run_dir: Optional[str]
         if not isinstance(pages, dict):
             return ["[P3] 缺少顶层对象字段 'pages'"]
         all_clusters_by_fn: Dict[str, Set[str]] = {}
+        waived_cnt = 0
         for code in ("P3-1", "P3-2", "P3-3", "P3-4", "P3-5"):
             pg = pages.get(code)
             if not isinstance(pg, dict):
@@ -758,6 +1147,7 @@ def validate_phase_input_schema(phase: str, payload: Any, run_dir: Optional[str]
                 errs.append(f"[P3.{code}] status={st!r} 非法，须为 ACTIVE 或 WAIVED")
                 continue
             if st == "WAIVED":
+                waived_cnt += 1
                 wr = str(pg.get("waiver_reason") or waiver_obj.get("waiver_reason") or "").strip()
                 cn = pg.get("checked_against_fast_nodes") or waiver_obj.get("checked_against_fast_nodes")
                 if len(wr) < 10:
@@ -830,22 +1220,35 @@ def validate_phase_input_schema(phase: str, payload: Any, run_dir: Optional[str]
 
                     bc_grade = str(it.get("bc_cost_grade", "") or "").strip().upper()
                     bc_src = str(it.get("bc_cost_source", "") or "").strip()
-                    if bc_grade:
-                        if bc_grade not in ALLOWED_BC_GRADES:
-                            errs.append(f"[P3.{code}] ideas[{idx}].bc_cost_grade={bc_grade!r} 非法")
-                        elif bc_grade == "QUOTED_VENDOR" and not BC_QUOTE_SOURCE_RE.match(bc_src):
-                            errs.append(f"[P3.{code}] ideas[{idx}] 声明 QUOTED_VENDOR 时 bc_cost_source 必须符合 (QUOTE|INPUT|CONTRACT|RESEARCH):...")
+                    if not bc_grade:
+                        errs.append(f"[P3.{code}] ideas[{idx}] 缺少必填字段 'bc_cost_grade'")
+                    elif bc_grade not in ALLOWED_BC_GRADES:
+                        errs.append(f"[P3.{code}] ideas[{idx}].bc_cost_grade={bc_grade!r} 非法")
+                    elif bc_grade == "QUOTED_VENDOR" and not BC_QUOTE_SOURCE_RE.match(bc_src):
+                        errs.append(f"[P3.{code}] ideas[{idx}] 声明 QUOTED_VENDOR 时 bc_cost_source 必须符合 (QUOTE|INPUT|CONTRACT|RESEARCH):...")
+                    if not bc_src:
+                        errs.append(f"[P3.{code}] ideas[{idx}] 缺少必填字段 'bc_cost_source'")
 
-                    oc = str(it.get("overlap_cluster_id", "") or "").strip().upper()
-                    ck = str(it.get("idea_id", "") or "").strip() if (not oc or oc == "STANDALONE") else oc
+                    ck = qa_normalize_mutex_cluster_key(it)
                     for fid in (it.get("target_fn_ids") or []):
                         all_clusters_by_fn.setdefault(str(fid), set()).add(ck)
+
+        if waived_cnt > 2:
+            errs.append(f"[P3] WAIVED 方法论页数量={waived_cnt} 超过上限 2 页")
 
         p2a_doc = _safe_load_run_json(os.path.join("P2", "p2a_functions.json"))
         p2c_doc = _safe_load_run_json(os.path.join("P2", "p2c_value_matrix.json"))
         p1_doc = _safe_load_run_json(os.path.join("P1", "p1_cost_baseline.json"))
+        p0_doc = _safe_load_run_json(os.path.join("P0", "p0_inspection.json"))
         if p2a_doc and p2c_doc and p1_doc:
-            leaf_cnt = sum(1 for ln in p1_doc.get("lines", []) if ln.get("category") != "ASSY_PROC")
+            if p0_doc and isinstance(p0_doc.get("target_group", {}).get("leaf_parts"), list):
+                leaf_cnt = len(p0_doc["target_group"]["leaf_parts"])
+            else:
+                leaf_cnt = sum(
+                    1
+                    for ln in p1_doc.get("lines", [])
+                    if not str(ln.get("category", "")).endswith("组装工序") and ln.get("category") != "ASSY_PROC"
+                )
             elim_ids_p2a = {str(x) for x in (p2a_doc.get("elim_pool_ids") or [])}
             t_waivers = payload.get("target_waivers") if isinstance(payload.get("target_waivers"), dict) else {}
             must_targets: List[str] = []
@@ -866,8 +1269,8 @@ def validate_phase_input_schema(phase: str, payload: Any, run_dir: Optional[str]
     elif ph == "P4":
         ws = payload.get("weights")
         if ws is not None:
-            if not isinstance(ws, list) or len(ws) != 5 or not all(isinstance(x, (int, float)) for x in ws) or abs(sum(ws) - 1.0) > 1e-6:
-                errs.append("[P4] 'weights' 必须为 5 项数值且和=1.0")
+            if not isinstance(ws, list) or len(ws) != 5 or not all(isinstance(x, (int, float)) for x in ws) or any(abs(float(x) - fw) > 1e-6 for x, fw in zip(ws, QA_FROZEN_WEIGHTS)):
+                errs.append(f"[P4] 'weights' 必须严格等于冻结标尺 {QA_FROZEN_WEIGHTS}")
         evals = payload.get("evaluations")
         if not isinstance(evals, list) or not evals:
             errs.append("[P4] 'evaluations' 必须为非空列表")

@@ -19,7 +19,10 @@ from typing import Any, Dict, List, Optional, Set
 import openpyxl
 
 from contamination_guard import (
+    collect_final_deliverable_hashes,
     collect_phase_artifact_hashes,
+    collect_phase_input_hashes,
+    compute_file_sha256,
     scan_contamination,
     verify_upstream_gate_integrity,
 )
@@ -29,6 +32,8 @@ from qa_independent_specs import (
     FINAL_SHEET_NAME,
     LEDGER_SHEET_NAME,
     P3_REASONING_REQUIRED_KEYS,
+    QA_COST_DICT,
+    QA_FROZEN_WEIGHTS,
     SUMMARY_EXPECTED_HEADERS,
     SUMMARY_FORBIDDEN_HEADERS,
     SUMMARY_SHEET_NAME,
@@ -40,12 +45,17 @@ from qa_independent_specs import (
     qa_evaluate_stage1_redline,
     qa_extract_why_min_s,
     qa_format_component_paths_cell,
+    qa_normalize_mutex_cluster_key,
     qa_official_aiag_vda_ap,
+    qa_recompute_p1_from_snapshot,
     qa_safety_policy_gate,
     qa_subtree_lines,
     qa_validate_scoring_anchors,
+    qa_verify_baseline_lock,
     qa_verify_calc,
 )
+
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", ".."))
 
 BAD_EXCEL_TOKENS = ("#REF!", "#NAME?", "#VALUE!", "#DIV/0!", "#N/A", "#NUM!", "#NULL!")
 BANNED_EXCEL_FUNCS = ("XLOOKUP(", "TEXTJOIN(", "XMATCH(", "FILTER(", "UNIQUE(")
@@ -149,6 +159,13 @@ def check_p0(run_dir: str) -> Dict[str, Any]:
         snap = _load_json(snap_path)
         if not snap.get("input_sha256") or snap.get("input_sha256") != p0.get("input_sha256"):
             p0_06_errs.append("input_sha256_mismatch")
+        raw_inp_p = str(snap.get("input_path") or p0.get("input_path") or "").strip()
+        if raw_inp_p and os.path.isfile(raw_inp_p):
+            live_sha = compute_file_sha256(raw_inp_p)
+            if live_sha != snap.get("input_sha256"):
+                p0_06_errs.append(f"raw_xlsx_sha256_tampered({live_sha[:12]}!={str(snap.get('input_sha256'))[:12]})")
+        if p0.get("host_home_post") in (None, "", "UNDECLARED") and "YS_UNDECLARED_HOST_POST" not in p0.get("yellow_signs", []):
+            p0_06_errs.append("undeclared_host_post_missing_yellow_sign")
         l1_parts = {
             str(r.get("part_no", "")).strip()
             for r in snap.get("bom_rows", [])
@@ -331,13 +348,23 @@ def check_p1(run_dir: str) -> Dict[str, Any]:
                 "YS_HOLE_COUNT_UNSPECIFIED" in p1.get("yellow_signs", []),
             )
 
+    p1_recomp_errs = qa_recompute_p1_from_snapshot(snapshot, _load_json(os.path.join(run_dir, "P0", "p0_inspection.json")), p1)
+    _add_assert(
+        assertions,
+        "QA-P1-10",
+        "P1 从原始 P0 快照与 43 行成本字典独立重算四段式费用与直接报价核验",
+        "0 recompute errors",
+        str(p1_recomp_errs),
+        not p1_recomp_errs,
+    )
+
     ok = all(a["status"] == "PASS" for a in assertions)
     return {
         "phase": "P1",
         "status": "PASS" if ok else "FAIL",
         "assertions": assertions,
         "blocking_errors": [a["rule"] for a in assertions if a["status"] != "PASS"],
-        "warnings": [],
+        "warnings": list(p1.get("warnings", []) or []),
         "yellow_signs": p1.get("yellow_signs", []),
     }
 
@@ -378,6 +405,8 @@ def check_p2(run_dir: str) -> Dict[str, Any]:
     p1_by_no = {x["part_no"]: x for x in p1["lines"]}
     p2_in_alloc_by_no: Dict[str, Dict[str, Any]] = {}
     p2_input_path = os.path.join(run_dir, "P2", "p2_input.json")
+    rule2_mismatch = []
+    rule3_invalid: List[str] = []
     if os.path.exists(p2_input_path):
         try:
             p2_in_doc = _load_json(p2_input_path)
@@ -386,10 +415,9 @@ def check_p2(run_dir: str) -> Dict[str, Any]:
                 for r in (p2_in_doc.get("p2c", {}).get("allocations", []) or [])
                 if isinstance(r, dict) and r.get("part_no")
             }
-        except Exception:
+        except Exception as exc:
+            rule3_invalid.append(f"corrupt_p2_input_json({exc})")
             p2_in_alloc_by_no = {}
-    rule2_mismatch = []
-    rule3_invalid: List[str] = []
     has_rule3_ys = "YS_ESTIMATED_RULE3_RATIO" in p2c.get("yellow_signs", [])
     for row in p2c["allocations"]:
         p1_it = p1_by_no[row["part_no"]]
@@ -398,14 +426,17 @@ def check_p2(run_dir: str) -> Dict[str, Any]:
                 rule2_mismatch.append(f"{row['part_no']}(not RULE-2)")
             else:
                 exp_s = min(0.95, p1_it["finish_cost"] / p1_it["est_index"])
-                s_fn = row.get("surface_fn") or "F6"
-                base_w = row.get("base_weights") or {}
-                if float(base_w.get(s_fn, 0.0)) >= 1.0 - 1e-9:
-                    rule2_mismatch.append(f"{row['part_no']}(RULE-2自循环:{s_fn})")
-                exp_fn_weight = exp_s + (1.0 - exp_s) * float(base_w.get(s_fn, 0.0))
-                act_s = row["weights"].get(s_fn, 0.0)
-                if abs(exp_fn_weight - act_s) > 1e-4:
-                    rule2_mismatch.append(f"{row['part_no']}({s_fn}:{act_s:.4f}!={exp_fn_weight:.4f})")
+                s_fn = str(row.get("surface_fn") or "").strip()
+                if not s_fn:
+                    rule2_mismatch.append(f"{row['part_no']}(missing surface_fn)")
+                else:
+                    base_w = row.get("base_weights") or {}
+                    if float(base_w.get(s_fn, 0.0)) >= 1.0 - 1e-9:
+                        rule2_mismatch.append(f"{row['part_no']}(RULE-2自循环:{s_fn})")
+                    exp_fn_weight = exp_s + (1.0 - exp_s) * float(base_w.get(s_fn, 0.0))
+                    act_s = row["weights"].get(s_fn, 0.0)
+                    if abs(exp_fn_weight - act_s) > 1e-4:
+                        rule2_mismatch.append(f"{row['part_no']}({s_fn}:{act_s:.4f}!={exp_fn_weight:.4f})")
         if row["rule"] == "RULE-3" and not has_rule3_ys:
             in_row = p2_in_alloc_by_no.get(row["part_no"], {})
             proof_flag = (row.get("has_cad_volume_proof") is True) or (in_row.get("has_cad_volume_proof") is True)
@@ -573,7 +604,7 @@ def check_p3(run_dir: str) -> Dict[str, Any]:
     low_cov = []
     for tgt in p36.get("required_targets", []):
         clusters = {
-            (it["idea_id"] if str(it.get("overlap_cluster_id", "") or "").strip() in ("", "STANDALONE", "-") else str(it["overlap_cluster_id"]).strip())
+            qa_normalize_mutex_cluster_key(it)
             for it in p36["ideas"]
             if tgt in it.get("target_fn_ids", []) and not it.get("stage1_redline_test_fixture")
         }
@@ -675,10 +706,10 @@ def check_p3(run_dir: str) -> Dict[str, Any]:
         if re.search(r"(?:取消|去|去除|砍掉|砍除|省去).{0,12}(?:电泳|镀[银锡锌镍]?|三防漆|Logo|喷漆|喷粉|阳极氧化|达克罗)", desc_txt, re.I):
             if not (any(str(b.get("finish_intent", "") or "").strip() not in ("", "无") for b in bom_items) or any(float(x.get("finish_cost", 0.0) or 0.0) > 0 for x in p1_items)):
                 p3_08_failures.append(f"{iid}:phantom_finish_removal")
-        if re.search(r"(彩色织物|装饰标识段|装饰织物|装饰段|彩色编织|冗余饰条|装饰铭牌|多余饰条)", desc_txt):
+        if re.search(r"(?:取消|去除|省去|砍掉).{0,10}(?:装饰|饰条|铭牌|标识|贴膜|纹理|嵌件|织物)", desc_txt):
             blob = " ".join(f"{b.get('part_name','')} {b.get('finish_intent','')} {b.get('function_hint','')} {b.get('note','')}" for b in bom_items)
-            if not any(tok in blob for tok in ("织物", "彩色", "装饰", "标识段", "饰条", "铭牌")):
-                p3_08_failures.append(f"{iid}:phantom_fabric_or_trim")
+            if not any(tok in blob for tok in ("装饰", "饰条", "铭牌", "标识", "贴膜", "纹理", "嵌件", "织物")):
+                p3_08_failures.append(f"{iid}:phantom_decor_or_trim")
         if re.search(r"(?:减少|砍|取消|削减|精简|降低).{0,8}(?:焊点|点焊|RSW)", desc_txt, re.I) and bom_items:
             if not any(float(b.get("weld_count") or 0.0) > 0 or b.get("process_family") == "welding" for b in bom_items):
                 p3_08_failures.append(f"{iid}:phantom_weld_removal")
@@ -710,6 +741,53 @@ def check_p3(run_dir: str) -> Dict[str, Any]:
     _add_assert(assertions, "QA-P3-08", "独立核验五维结构化推理、四级因果血缘、P2c防蹭靶点与Anti-Phantom-Feature", "0 violations", str(p3_08_failures), not p3_08_failures)
     _add_assert(assertions, "QA-P3-09", "PROTECT(VI>1.25)高价值保护通道硬锁：仅许良率/工艺效率+等效证明且禁性能降规", "0 violations", str(protect_failures), not protect_failures)
 
+    # QA-P3-10: WAIVED <= 2, explicit B+C provenance, Material cost direction, TRIZ #31 / DFMA contradictions
+    p3_10_errs: List[str] = []
+    waived_cnt = sum(1 for pg in loaded_pages.values() if str(pg.get("status", "ACTIVE")).upper() == "WAIVED")
+    if waived_cnt > 2:
+        p3_10_errs.append(f"excessive_waived_pages({waived_cnt}>2)")
+    safety_parts_p3 = {
+        str(r.get("part_no", "")).strip()
+        for r in snapshot.get("bom_rows", [])
+        if str(r.get("part_no", "")).strip()
+        and (str(r.get("safety_reg_flag", "")).strip().upper() == "Y" or str(r.get("safety_critical", "")).strip() == "是")
+    }
+    p32_pg = loaded_pages.get("P3-2", {})
+    p32_rm = p32_pg.get("reasoning_matrix", []) if str(p32_pg.get("status", "")).upper() == "ACTIVE" else []
+    for ent in p32_rm:
+        if re.search(r"#\s*31\b", str(ent.get("inventive_principle_no_and_name", ""))):
+            rid_32 = str(ent.get("reasoning_id", "")).strip()
+            blob = f"{ent.get('target_or_harmful_node','')} {ent.get('trimmed_part_and_new_carrier_or_improving_worsening_params','')}"
+            linked_saf = any(
+                it.get("derived_from_reasoning_id") == rid_32 and (set(it.get("target_part_nos", [])) & safety_parts_p3)
+                for it in p32_pg.get("ideas", [])
+            )
+            if linked_saf or any(sp in blob for sp in safety_parts_p3):
+                p3_10_errs.append(f"triz31_on_safety_part({ent.get('reasoning_id')})")
+    p34_rm = loaded_pages.get("P3-4", {}).get("reasoning_matrix", []) if str(loaded_pages.get("P3-4", {}).get("status", "")).upper() == "ACTIVE" else []
+    for ent in p34_rm:
+        act_e = str(ent.get("ecrs_action", "")).strip()
+        qs = [str(ent.get(k, "")).strip() for k in ("q1_motion", "q2_diff_material", "q3_service", "q4_reg_boundary")]
+        if (act_e == "E" and "Y" in qs) or (act_e == "C" and qs[0] == "Y"):
+            p3_10_errs.append(f"dfma_ecrs_contradiction({ent.get('reasoning_id')})")
+    mats_dict = QA_COST_DICT.get("materials", {})
+    for it in p36["ideas"]:
+        iid = it["idea_id"]
+        if not str(it.get("bc_cost_grade", "") or "").strip() or not str(it.get("bc_cost_source", "") or "").strip():
+            p3_10_errs.append(f"missing_bc_provenance({iid})")
+        sav = float(it.get("estimated_saving_pct", 0.0) or 0.0)
+        if sav > 0 and not it.get("stage1_redline_test_fixture"):
+            bom_mats = [str(snap_by_no.get(tp, {}).get("material_grade", "")).strip() for tp in it.get("target_part_nos", []) if tp in snap_by_no]
+            base_prices = [float(mats_dict[m][0]) for m in bom_mats if m in mats_dict]
+            if base_prices:
+                min_bp = min(base_prices)
+                desc_t = str(it.get("description", "") or "")
+                for mk, mv in mats_dict.items():
+                    if float(mv[0]) > min_bp * 1.15 and re.search(rf"(?:改用|切换为|替换为|升级为|转为|->|→)\s*{re.escape(mk)}", desc_t, re.I):
+                        if float(it.get("offsetting_cost_pct") or 0.0) <= 0.0:
+                            p3_10_errs.append(f"material_direction_unoffset({iid}->{mk})")
+    _add_assert(assertions, "QA-P3-10", "P3 B+C显式来源、豁免<=2页、材料切换方向与TRIZ/DFMA语义核验", "0 violations", str(p3_10_errs), not p3_10_errs)
+
     p3_texts = [json.dumps(p36, ensure_ascii=False)]
     for pf in ("p3_1_first_principles.json", "p3_2_triz.json", "p3_3_benchmark.json", "p3_4_dfma_ecrs.json", "p3_5_material_bop.json"):
         fp_p = os.path.join(run_dir, "P3", pf)
@@ -737,10 +815,22 @@ def check_p4(run_dir: str, final_dir: Optional[str]) -> Dict[str, Any]:
     p4_full = _load_json(os.path.join(run_dir, "P4", "p4_full_evaluation_incl_reject.json"))
     p4_fmea = _load_json(os.path.join(run_dir, "P4", "p4_fmea_baseline.json"))
 
+    if not final_dir:
+        man_auto = os.path.join(run_dir, "P4", "final_manifest.json")
+        if os.path.isfile(man_auto):
+            man_obj_a = _load_json(man_auto)
+            deliv_x = (man_obj_a.get("deliverables") or {}).get("xlsx", "")
+            if deliv_x:
+                final_dir = os.path.dirname(deliv_x)
+
     assertions: List[Dict[str, Any]] = []
     _upstream_assert(assertions, "QA-P4-00", run_dir, "P3")
     weights = p4_full["weights"]
-    _add_assert(assertions, "QA-P4-01", "五维权重之和=100%且BASELINE=3.00", "w_sum=1.0, base=3.0", f"w_sum={sum(weights)}, base={p4_full['baseline']['weighted_score']}", abs(sum(weights) - 1.0) < 1e-6 and p4_full["baseline"]["weighted_score"] == 3.0)
+    weights_exact = (
+        len(weights) == 5
+        and all(abs(float(w) - fw) <= 1e-6 for w, fw in zip(weights, QA_FROZEN_WEIGHTS))
+    )
+    _add_assert(assertions, "QA-P4-01", f"五维冻结权重严格等于 {QA_FROZEN_WEIGHTS} 且 BASELINE=3.00", f"weights={QA_FROZEN_WEIGHTS}, base=3.0", f"weights={weights}, base={p4_full['baseline']['weighted_score']}", weights_exact and p4_full["baseline"]["weighted_score"] == 3.0)
 
     # Independent re-verification of Stage 1 redline rules
     safety_parts = {x["part_no"] for x in p1["lines"] if x.get("safety_reg_flag") == "Y"}
@@ -770,16 +860,24 @@ def check_p4(run_dir: str, final_dir: Optional[str]) -> Dict[str, Any]:
         fn_toks = [x.strip() for x in str(f.get("fn_id", "")).split("/") if x.strip()]
         p2d_why = " | ".join(p2d_by_fn[fk].get("fmea_s_chain", "") for fk in fn_toks if fk in p2d_by_fn)
         why_min_s = qa_extract_why_min_s(f"{f.get('why_chain', '')} ; {p2d_why}")
+        ys_str = str(f.get("yellow_sign") or "")
+        ys_required = bool(ys_str) and ("YS_NO_TEST_TRUTH" in ys_str or (f.get("has_test_verification") is True and bool(str(f.get("test_verification_ref", "") or "").strip())))
+        od_unverified_cheat = (s_v >= 9 and "YS_NO_TEST_TRUTH" in ys_str and o_v <= 2 and d_v <= 2)
+        post_o = int(f.get("post_O", o_v))
+        post_d = int(f.get("post_D", d_v))
+        post_cheat = ("YS_NO_TEST_TRUTH" in ys_str) and (post_o < o_v or post_d < d_v)
         if (
             f["rpn"] != s_v * o_v * d_v
-            or not f.get("yellow_sign")
+            or not ys_required
+            or od_unverified_cheat
+            or post_cheat
             or f.get("ap_level") != exp_ap
             or f.get("safety_policy_gate") != exp_spg
             or f.get("effective_gate_level") != exp_eff
             or (why_min_s is not None and s_v < why_min_s)
         ):
             bad_rpn.append(f["fmea_id"])
-    _add_assert(assertions, "QA-P4-04", "FMEA Why S强制继承、RPN=S*O*D、官方AIAG-VDA AP与企标强控三轨合规及黄签留痕", "0 invalid", str(bad_rpn), not bad_rpn)
+    _add_assert(assertions, "QA-P4-04", "FMEA Why S继承、RPN=S*O*D、官方AIAG-VDA AP(含S>=9 O/D护栏)、改善前/后禁未测降档及YS_NO_TEST_TRUTH留痕", "0 invalid", str(bad_rpn), not bad_rpn)
 
     manifest: Dict[str, Any] = {}
     if final_dir:
@@ -996,15 +1094,24 @@ def check_p4(run_dir: str, final_dir: Optional[str]) -> Dict[str, Any]:
                                 continue
                             fm_fns = {x.strip() for x in str(fm_obj.get("fn_id", "")).split("/") if x.strip()}
                             carrier = str(fm_obj.get("carrier", ""))
-                            part_hit = any(
-                                tp and (tp in carrier or (len(tp.split(".")[-1]) >= 4 and tp.split(".")[-1] in carrier))
-                                for tp in i_parts
-                            )
+                            part_hit = any(tp and tp in carrier for tp in i_parts)
                             if not (i_fns & fm_fns) and not part_hit:
                                 cross_mismatch_fmea.append(fid)
                     if sr_obj and idea_obj:
                         try:
-                            qa_validate_scoring_anchors(sr_obj, idea_obj, matched_fmea_objs)
+                            p4_cm = str(p1.get("cost_mode", "COST_L3")).strip()
+                            p4_base_c = (p1.get("total_anchor_cny") or p1.get("est_index_sum")) if p4_cm in TRACK_A_MODES else None
+                            p4_q = float(p0.get("context", {}).get("annual_volume_q") or 0.0)
+                            p4_mpb = float(p0.get("context", {}).get("max_payback_months") or 12.0)
+                            qa_validate_scoring_anchors(
+                                sr_obj,
+                                idea_obj,
+                                matched_fmea_objs,
+                                cost_mode=p4_cm,
+                                baseline_unit_cost_cny=float(p4_base_c) if p4_base_c is not None else None,
+                                annual_volume_q=p4_q,
+                                max_payback_months=p4_mpb,
+                            )
                         except ValueError as ve:
                             anchor_violations.append(str(ve))
                     if missing_cols or not fmea_tokens or unknown_fmea or cross_mismatch_fmea:
@@ -1162,7 +1269,7 @@ def check_p4(run_dir: str, final_dir: Optional[str]) -> Dict[str, Any]:
         "status": "PASS" if ok else "FAIL",
         "assertions": assertions,
         "blocking_errors": [a["rule"] for a in assertions if a["status"] != "PASS"],
-        "warnings": [],
+        "warnings": list(p4_full.get("warnings", []) or []),
         "yellow_signs": active_p4_ys,
     }
 
@@ -1226,7 +1333,7 @@ def check_p5(run_dir: str) -> Dict[str, Any]:
             and aa.get("annual_saving_a_cny") is None
             and aa.get("lifecycle_saving_a_cny") is None
             and aa.get("net_lifecycle_value_cny") is None
-            and all(pb.get(k) is None for k in ("base_100pct", "conservative_85pct", "pessimistic_70pct", "sop_e3_stress_48pct"))
+            and all(pb.get(k) is None for k in ("base_100pct", "conservative_85pct", "pessimistic_70pct", "sop_e3_stress_48pct", "bc_overrun_130pct"))
             and "YS_NO_ACTUAL_COST_CI_ONLY" in ys_act
         )
         denom = net_sav * q_vol * (max_pb / 12.0)
@@ -1248,23 +1355,32 @@ def check_p5(run_dir: str) -> Dict[str, Any]:
         exp_unit = round(float(base_cost) * net_sav, 4) if base_cost is not None else 0.0
         exp_ann = round(exp_unit * q_vol, 2)
         exp_pb_base = round(inv_bc / (exp_ann / 12.0), 2) if exp_ann > 0 else None
+        exp_pb_pess = round(inv_bc / (exp_ann * 0.70 / 12.0), 2) if exp_ann > 0 else None
+        exp_pb_over130 = round((inv_bc * 1.30) / (exp_ann / 12.0), 2) if exp_ann > 0 else None
+        life_l = float(ctx.get("remaining_life_l", 0.0) or 0.0)
+        max_lt = max([float(pr.get("lead_time_months") or 0.0) for pr in p5.get("proposals", []) if pr.get("included_in_portfolio")] or [0.0])
+        exp_eff_life = round(max(0.0, life_l - max_lt / 12.0), 4)
+        exp_life_sav = round(exp_ann * exp_eff_life, 2)
         pb_match = (
             aa.get("unit_saving_cny") is not None
             and abs(float(aa["unit_saving_cny"]) - exp_unit) <= 0.02
             and ((exp_pb_base is None and pb.get("base_100pct") is None) or abs(float(pb.get("base_100pct") or 0.0) - (exp_pb_base or 0.0)) <= 0.05)
+            and ((exp_pb_pess is None and pb.get("pessimistic_70pct") is None) or abs(float(pb.get("pessimistic_70pct") or 0.0) - (exp_pb_pess or 0.0)) <= 0.05)
+            and ((exp_pb_over130 is None and pb.get("bc_overrun_130pct") is None) or abs(float(pb.get("bc_overrun_130pct") or 0.0) - (exp_pb_over130 or 0.0)) <= 0.05)
+            and abs(float(aa.get("lifecycle_saving_a_cny") or 0.0) - exp_life_sav) <= max(1.0, 0.005 * max(exp_life_sav, 1.0))
         )
-        over_limit = (exp_pb_base is None) or (exp_pb_base > max_pb)
+        over_limit = (exp_pb_base is None) or (exp_pb_base > max_pb) or (exp_pb_pess is None) or (exp_pb_pess > max_pb)
         loop_ok = (not over_limit) or (p5.get("loop_03_triggered") is True and p5.get("decision") == "LOOP-03_TRIGGERED")
         _add_assert(
             assertions,
             "QA-P5-01",
-            "Track A 三账A/B/C与三情景回收期机算无误且超期必触发 LOOP-03_TRIGGERED",
-            f"unit={exp_unit}, pb_base={exp_pb_base}, over={over_limit}",
+            "Track A 三账(含扣除周期后有效寿命)、1.3xB+C超支压测与 1.0x/0.7x 触发 LOOP-03_TRIGGERED",
+            f"unit={exp_unit}, pb_base={exp_pb_base}, pb_pess={exp_pb_pess}, eff_life={exp_eff_life}, over={over_limit}",
             f"pb_match={pb_match}, loop_ok={loop_ok}, decision={p5.get('decision')}",
             pb_match and loop_ok,
         )
 
-    # QA-P5-02: MUTEX-* uniqueness, non-double-counting BC, multiplicative savings
+    # QA-P5-02: MUTEX-* uniqueness, non-double-counting BC, P3 existence, multiplicative savings
     props = p5.get("proposals", [])
     primary_codes = {p["proposal_code"] for p in props if p.get("included_in_portfolio")}
     mutex_counts: Dict[str, int] = {}
@@ -1277,19 +1393,24 @@ def check_p5(run_dir: str) -> Dict[str, Any]:
     bc_match = abs(exp_bc - inv_bc) <= 0.05
 
     ideas_by_id = {it["idea_id"]: it for it in p36.get("ideas", [])}
+    missing_p3_ids = [
+        r.get("idea_id")
+        for r in p4_short.get("shortlisted", [])
+        if r.get("idea_id") not in ideas_by_id
+    ]
     primary_ideas = [
         ideas_by_id[r["idea_id"]]
         for r in p4_short.get("shortlisted", [])
         if r.get("proposal_code") in primary_codes and r.get("idea_id") in ideas_by_id
     ]
     exp_net, _, _ = qa_compute_multiplicative_savings(primary_ideas, p1, snapshot)
-    mult_ok = (net_sav <= lin_sav + 1e-6) and abs(net_sav - exp_net) <= 1e-4
+    mult_ok = (not missing_p3_ids) and (net_sav <= lin_sav + 1e-6) and abs(net_sav - exp_net) <= 1e-4
     _add_assert(
         assertions,
         "QA-P5-02",
-        "MUTEX-* 互斥组至多1项主推计入组合与B+C投入，且同件乘法衰减严格<=线性和",
-        f"0 multi-mutex, inv_bc={exp_bc}, net={exp_net}",
-        f"bad_mutex={bad_mutex}, inv_bc={inv_bc}, net={net_sav}",
+        "MUTEX-* 互斥组唯一主推、无缺失P3源创意、B+C非重计与CALC分件乘法衰减严格<=线性和",
+        f"0 multi-mutex, 0 missing_p3, inv_bc={exp_bc}, net={exp_net}",
+        f"bad_mutex={bad_mutex}, missing_p3={missing_p3_ids}, inv_bc={inv_bc}, net={net_sav}",
         not bad_mutex and bc_match and mult_ok,
     )
 
@@ -1307,20 +1428,46 @@ def check_p5(run_dir: str) -> Dict[str, Any]:
         gap_ok,
     )
 
-    # QA-P5-04: GATE-03 anti-self-sign verification
-    host_post = str(p0.get("host_home_post", "CE") or "CE").upper()
+    # QA-P5-04: Fail-closed GATE-03 anti-self-sign & credential + CONDITIONAL_GO lock
+    raw_host = p0.get("host_home_post")
+    host_post = str(raw_host).strip().upper() if raw_host not in (None, "", "UNDECLARED") else "UNDECLARED"
     g3 = p5.get("gate_03", {})
     ind_rev = str(g3.get("independent_reviewer") or "").strip()
     ind_dept = str(g3.get("independent_reviewer_dept") or "").strip().upper()
-    if host_post == "RD" and (not ind_rev or not ind_dept or ind_dept == "RD"):
-        g3_ok = g3.get("status") == "HOLD_INDEPENDENT_SIGN_REQUIRED" and p5.get("decision") != "GO"
+    app_ref = str(g3.get("approval_ref") or "").strip()
+    app_ts = str(g3.get("approval_timestamp") or "").strip()
+    is_placeholder = (
+        not ind_rev
+        or ind_rev.upper().startswith("TODO")
+        or bool(re.search(r"\b(AI|AGENT|BOT|ANTIGRAVITY)\b", ind_rev, re.I))
+    )
+    has_real_creds = (not is_placeholder) and bool(ind_dept) and ind_dept != "RD" and bool(app_ref) and bool(app_ts)
+    if host_post in ("RD", "UNDECLARED") and not has_real_creds:
+        g3_ok = (
+            g3.get("status") == "HOLD_INDEPENDENT_SIGN_REQUIRED"
+            and p5.get("decision") not in ("GO", "CONDITIONAL_GO")
+        )
     else:
         g3_ok = str(g3.get("status", "")).startswith("PASS")
+
+    blocking_assump_ys = {
+        "YS_AI_PRELIMINARY_SCORE",
+        "YS_ESTIMATED_BC_INVESTMENT",
+        "YS_NO_TEST_TRUTH",
+        "YS_NO_CAL_CLOSED",
+        "YS_UNDECLARED_HOST_POST",
+        "YS_NO_ACTUAL_COST_CI_ONLY",
+        "YS_MIXED_QUOTE_PARTIAL_EST",
+        "YS_FX_RATE_ASSUMED",
+    }
+    if p5.get("decision") == "GO" and (ys_act & blocking_assump_ys):
+        g3_ok = False
+
     _add_assert(
         assertions,
         "QA-P5-04",
-        "GATE-03 防自签门禁：RD主持无非RD独立复核签字时严禁放行GO",
-        f"host={host_post}, signed={bool(ind_rev and ind_dept != 'RD')}",
+        "GATE-03 严格凭据校验(RD/未声明禁占位符自签) + 假设黄签禁签发无条件 GO",
+        f"host={host_post}, real_creds={has_real_creds}",
         f"g3_status={g3.get('status')}, decision={p5.get('decision')}",
         g3_ok,
     )
@@ -1377,16 +1524,49 @@ def check_p5(run_dir: str) -> Dict[str, Any]:
         if raw_dec and not any(tok in sm_txt for tok in dec_tokens):
             sync_errs.append(f"md_missing_p5_decision({raw_dec})")
         wb_sy = openpyxl.load_workbook(sx_p, data_only=False)
+        xlsx_scan_texts: List[str] = [sm_txt]
         for sn in wb_sy.sheetnames:
             ws_sy = wb_sy[sn]
-            for row in ws_sy.iter_rows(min_row=1, max_row=6, values_only=True):
+            for row in ws_sy.iter_rows(min_row=1, max_row=ws_sy.max_row, max_col=ws_sy.max_column, values_only=True):
                 for val in row:
-                    if val and ("P4_PREVIEW_PENDING_P5" in str(val) or "待完成终版决策同步" in str(val)):
-                        sync_errs.append(f"{sn}_has_P4_PREVIEW_PENDING_P5")
+                    if val is not None:
+                        xlsx_scan_texts.append(str(val))
+                        if "P4_PREVIEW_PENDING_P5" in str(val) or "待完成终版决策同步" in str(val):
+                            sync_errs.append(f"{sn}_has_P4_PREVIEW_PENDING_P5")
+        if SUMMARY_SHEET_NAME not in wb_sy.sheetnames or TRACE_SHEET_NAME not in wb_sy.sheetnames:
+            sync_errs.append("synced_xlsx_missing_required_sheets")
+        else:
+            ws1_sy = wb_sy[SUMMARY_SHEET_NAME]
+            s1_hdrs_sy = [str(ws1_sy.cell(6, c).value or "").strip() for c in range(1, 13)]
+            if ws1_sy.max_column != 12 or s1_hdrs_sy != SUMMARY_EXPECTED_HEADERS:
+                sync_errs.append("synced_s1_headers_mismatch")
+            if abs(float(ws1_sy["K2"].value or 0.0) - net_sav) > 1e-4:
+                sync_errs.append(f"synced_s1_net_saving_mismatch({ws1_sy['K2'].value}!={net_sav})")
+            if abs(float(ws1_sy["B3"].value or 0.0) - inv_bc) > 0.05:
+                sync_errs.append(f"synced_s1_inv_bc_mismatch({ws1_sy['B3'].value}!={inv_bc})")
+            s1_rows_cnt = 0
+            for rr in range(7, ws1_sy.max_row + 1):
+                pc_v = str(ws1_sy.cell(rr, 1).value or "").strip()
+                if pc_v:
+                    s1_rows_cnt += 1
+                    for cc in range(1, 13):
+                        if cc == 11:
+                            continue
+                        cell_t = str(ws1_sy.cell(rr, cc).value or "")
+                        if re.search(r"\b(?:REJECT|DROP|HOLD_BACKUP|BASELINE)\b", cell_t):
+                            sync_errs.append(f"synced_s1_forbidden_token(R{rr}C{cc})")
+            if s1_rows_cnt != len(primary_codes):
+                sync_errs.append(f"synced_s1_row_count({s1_rows_cnt}!={len(primary_codes)})")
+            ws2_sy = wb_sy[TRACE_SHEET_NAME]
+            if ws2_sy.max_column != 29:
+                sync_errs.append(f"synced_s2_cols({ws2_sy.max_column}!=29)")
+        synced_leaks = scan_contamination(run_dir, "P5_SYNCED_FINAL", xlsx_scan_texts, snapshot, ctx)
+        if synced_leaks:
+            sync_errs.append(f"synced_final_contamination({synced_leaks})")
     _add_assert(
         assertions,
         "QA-P5-06",
-        "P5 终裁结果已同步权威回写 outputs/final 成对交付物且无 P4_PREVIEW_PENDING_P5 残留",
+        "P5 终裁回写 deliverables 全量独立重核(结构/数值一致性/零P4残留/防污染)",
         "0 sync errors",
         str(sync_errs),
         not sync_errs,
@@ -1403,7 +1583,13 @@ def check_p5(run_dir: str) -> Dict[str, Any]:
     }
 
 
-def write_gate_report(run_dir: str, phase: str, report: Dict[str, Any]) -> None:
+def write_gate_report(
+    run_dir: str,
+    phase: str,
+    report: Dict[str, Any],
+    verifier_mode: str = "CLI_TEST_HARNESS",
+    baseline_lock_status: str = "UNKNOWN",
+) -> None:
     out_dir = os.path.join(run_dir, phase)
     os.makedirs(out_dir, exist_ok=True)
     input_sha = ""
@@ -1414,24 +1600,47 @@ def write_gate_report(run_dir: str, phase: str, report: Dict[str, Any]) -> None:
         except Exception:
             input_sha = ""
 
+    status_val = report["status"]
+    blocking_errs = list(report["blocking_errors"])
+    assertions = list(report["assertions"])
+    if status_val == "PASS" and not str(input_sha or "").strip():
+        status_val = "FAIL"
+        blocking_errs.append("empty_input_sha256_on_PASS")
+        assertions.append({
+            "id": f"QA-{phase}-SHA",
+            "rule": "PASS 门禁报告必须绑定非空 input_sha256",
+            "expected": "non-empty sha256",
+            "actual": repr(input_sha),
+            "status": "FAIL",
+        })
+
     art_hashes: Dict[str, str] = (
         collect_phase_artifact_hashes(run_dir, phase)
-        if report["status"] == "PASS"
+        if status_val == "PASS"
         else {}
     )
+    up_input_hashes = collect_phase_input_hashes(run_dir, phase) if status_val == "PASS" else {}
+    fin_deliv_hashes = collect_final_deliverable_hashes(run_dir, phase) if status_val == "PASS" and phase in ("P4", "P5") else {}
 
     full = {
         "run_id": os.path.basename(os.path.normpath(run_dir)),
         "phase": phase,
-        "status": report["status"],
+        "status": status_val,
         "checked_at": _now_iso(),
+        "verifier_mode": verifier_mode,
+        "baseline_lock_status": baseline_lock_status,
         "input_sha256": input_sha,
+        "upstream_input_hashes": up_input_hashes,
+        "final_deliverable_hashes": fin_deliv_hashes,
         "artifact_hashes": art_hashes,
-        "assertions": report["assertions"],
-        "blocking_errors": report["blocking_errors"],
+        "assertions": assertions,
+        "blocking_errors": blocking_errs,
         "warnings": report["warnings"],
         "yellow_signs": report["yellow_signs"],
     }
+    report["status"] = status_val
+    report["blocking_errors"] = blocking_errs
+    report["assertions"] = assertions
     with open(os.path.join(out_dir, "gate_report.json"), "w", encoding="utf-8") as fp:
         json.dump(full, fp, ensure_ascii=False, indent=2)
 
@@ -1451,7 +1660,36 @@ def main() -> int:
     parser.add_argument("--phase", required=True, choices=["P0", "P1", "P2", "P3", "P4", "P5", "ALL"])
     parser.add_argument("--run-dir", required=True)
     parser.add_argument("--final-dir", default=None)
+    parser.add_argument(
+        "--verifier-mode",
+        default="CLI_TEST_HARNESS",
+        choices=["INDEPENDENT_SUBAGENT", "CLI_TEST_HARNESS"],
+        help="Execution origin: INDEPENDENT_SUBAGENT for isolated production QA runs, CLI_TEST_HARNESS for local regression tests",
+    )
     args = parser.parse_args()
+
+    lock_status, lock_errs = qa_verify_baseline_lock(REPO_ROOT)
+    if lock_status == "LOCK_VIOLATION":
+        print(f"[QA-BASELINE-LOCK] CRITICAL VIOLATION: {lock_errs}")
+        return 2
+
+    final_dir_resolved = args.final_dir
+    if not final_dir_resolved:
+        st_p = os.path.join(args.run_dir, "pipeline_state.json")
+        if os.path.isfile(st_p):
+            try:
+                final_dir_resolved = _load_json(st_p).get("final_dir")
+            except Exception:
+                final_dir_resolved = None
+        if not final_dir_resolved:
+            man_p = os.path.join(args.run_dir, "P4", "final_manifest.json")
+            if os.path.isfile(man_p):
+                try:
+                    deliv_x = (_load_json(man_p).get("deliverables") or {}).get("xlsx", "")
+                    if deliv_x:
+                        final_dir_resolved = os.path.dirname(deliv_x)
+                except Exception:
+                    final_dir_resolved = None
 
     if args.phase == "ALL":
         phases = ["P0", "P1", "P2", "P3", "P4"]
@@ -1471,13 +1709,19 @@ def main() -> int:
         elif ph == "P3":
             rep = check_p3(args.run_dir)
         elif ph == "P4":
-            rep = check_p4(args.run_dir, args.final_dir)
+            rep = check_p4(args.run_dir, final_dir_resolved)
         elif ph == "P5":
             rep = check_p5(args.run_dir)
         else:
             raise ValueError(ph)
 
-        write_gate_report(args.run_dir, ph, rep)
+        write_gate_report(
+            args.run_dir,
+            ph,
+            rep,
+            verifier_mode=args.verifier_mode,
+            baseline_lock_status=lock_status,
+        )
         print(f"[QA-{ph}] status={rep['status']} ({len(rep['assertions'])} assertions)")
         if rep["status"] != "PASS":
             overall_ok = False
