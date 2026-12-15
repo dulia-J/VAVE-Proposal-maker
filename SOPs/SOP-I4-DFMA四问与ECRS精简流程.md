@@ -1,6 +1,6 @@
 # SOP-I4：跨子组件 DFMA 最小零件判据与 ECRS 工序极简实操流程
 
-> **适用工作台**：[`VE-V8-实操工作台-v4.1.xlsx`](../VE-V8-实操工作台-v4.1.xlsx) → **`P3-4-创新页-DFMA与ECRS`**  
+> **适用 Skill**：[`vave-p3-innovation`](../.agents/skills/vave-p3-innovation/SKILL.md) → **`P3-4 DFMA 与 ECRS 精简`**  
 > **参考依据**：Boothroyd & Dewhurst *Product Design for Manufacture and Assembly (DFMA)* 理论最小零件原则、工业工程 ECRS 动作分析  
 > **[CONTAMINATION GUARD]**：本规范正文仅规定跨层级 DFMA 与 ECRS 通用扫查方法；严禁将附录中具体门锁紧固件/测试工位名套用至新零件。
 

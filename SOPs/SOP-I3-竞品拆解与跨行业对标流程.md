@@ -1,6 +1,6 @@
 # SOP-I3：竞品拆解（Teardown）与跨行业对标分析实操流程
 
-> **适用工作台**：[`VE-V8-实操工作台-v4.1.xlsx`](../VE-V8-实操工作台-v4.1.xlsx) → **`P3-3-创新页-竞品拆解对标`**  
+> **适用 Skill**：[`vave-p3-innovation`](../.agents/skills/vave-p3-innovation/SKILL.md) → **`P3-3 竞品拆解与跨行业对标`**  
 > **参考依据**：SAE / VAVE 竞品基准拆解规范（Benchmarking & Teardown）、NHTSA 公开工程研究规范  
 > **[CONTAMINATION GUARD]**：严禁将附录或历史研究数据作为未实测项目的“实测数据”；无实件拆解台账时必须强制触发防编造模式。
 

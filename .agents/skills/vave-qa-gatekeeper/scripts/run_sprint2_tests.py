@@ -904,7 +904,7 @@ def test_tc_fix_12_to_16_p2_and_p3_suite() -> None:
 
 
 def test_immutable_baselines_sha256() -> None:
-    print("[BASELINE SHA-256] 校验 7 项不可变原始基准资产零改动 ...")
+    print("[BASELINE SHA-256] 校验核心不可变基准资产零改动 ...")
     with open(os.path.join(ROOT, ".agents", "skills", "vave-qa-gatekeeper", "references", "baseline_hashes.json"), "r", encoding="utf-8") as fp:
         orig_hashes = json.load(fp)
     checked = 0

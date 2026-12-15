@@ -1,6 +1,6 @@
 # SOP-I2：TRIZ 矛盾矩阵、物理四分离与功能裁剪（Trimming）实操流程
 
-> **适用工作台**：[`VE-V8-实操工作台-v4.1.xlsx`](../VE-V8-实操工作台-v4.1.xlsx) → **`P3-2-创新页-TRIZ矛盾与裁剪`**  
+> **适用 Skill**：[`vave-p3-innovation`](../.agents/skills/vave-p3-innovation/SKILL.md) → **`P3-2 TRIZ 矛盾与裁剪`**  
 > **参考依据**：Genrich Altshuller 经典 TRIZ（40 发明原理标准编号、ARIZ 裁剪法则 A/B/C 与物理矛盾四分离）  
 > **[CONTAMINATION GUARD]**：本规范正文仅阐述标准 TRIZ 方法与跨品类工程冲突模式；严禁将附录电动门锁示例内容复制到新项目。
 

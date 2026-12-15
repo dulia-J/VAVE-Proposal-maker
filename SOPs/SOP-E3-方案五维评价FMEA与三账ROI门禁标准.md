@@ -1,6 +1,6 @@
 # SOP-E3：方案五维评价客观量化锚点、AIAG-VDA FMEA 标尺与终版隔离交付标准
 
-> **适用工作台**：[`VE-V8-实操工作台-v4.1.xlsx`](../VE-V8-实操工作台-v4.1.xlsx)（`P4-基准对照评价与FMEA` / `P5-工程提案与三账ROI闭环` / `P6-管理层决策与防自签` / `P7-ECN实施与实绩核销`）  
+> **适用 Skill**：[`vave-p4-eval-fmea`](../.agents/skills/vave-p4-eval-fmea/SKILL.md) & [`vave-p5-roi-decision`](../.agents/skills/vave-p5-roi-decision/SKILL.md)（`P4 基准对照评价与 FAST-FMEA` / `P5 双轨 ROI 与 GATE-03 防自签决策`）  
 > **参考依据**：AIAG & VDA *FMEA Handbook (1st Ed., 2019)*、`SOP-E4`、企业三账 ROI 管控标准  
 > **[CONTAMINATION GUARD]**：本规范正文仅定义通用评价准则、AIAG-VDA 风险判定标尺与合并导出契约；文末示例不得作为新零件评分或风险项模板。
 

@@ -29,7 +29,7 @@
 - 至少存在 1 个 `L1` 总成及有效底层零件。
 
 ## 2. 融合跨品类四段式成本字典与零静默兜底规则（补齐 G1）
-融合 `VE-V8-实操工作台-v4.1.xlsx` 治理铁律、`cost_calculator_v4.py` 基准字典、NHTSA `DOT HS 811 666` Sec.9.5（p.371–373 钢/铸铁/铝 `$2.56/kg`/镁 `$4.98/kg` × `6.7695 CNY/USD`）及通用高分子/线束/电子工业公开参数，**严禁任何未命中静默兜底**：
+融合 VAVE 标准治理铁律、`p0_input_validator.py` 唯一跨品类成本基准字典、NHTSA `DOT HS 811 666` Sec.9.5（p.371–373 钢/铸铁/铝 `$2.56/kg`/镁 `$4.98/kg` × `6.7695 CNY/USD`）及通用高分子/线束/电子工业公开参数，**严禁任何未命中静默兜底**：
 - **材料字典（30 类，含碳钢/AHSS/铸铁/铝/镁/塑料复材/铜铝线材）**：在原 9 种与 7 种 NHTSA 钢种外，扩充 `Al-6061 (17.33, 9.50, 0)`、`Al-A356 (18.50, 9.50, 0)`、`Al-ADC12 (18.00, 9.00, 0)`、`Mg-AM60B (33.71, 14.00, 0)`、`Mg-AZ91D (33.71, 14.00, 0)`、`PP (11.50, 0, 0)`、`PP-TD20 (13.50, 0, 0)`、`ABS (15.00, 0, 0)`、`PC-ABS (22.50, 0, 0)`、`PBT-GF30 (24.00, 0, 0)`、`Cu-Wire (68.00, 48.00, 0)`、`Al-Wire (24.00, 12.00, 0)`、`PU-Foam (20.00, 0, 0)`、`Glass-Fiber-SMC (28.00, 0, 0)`。
 - **工艺族字典（14 类自制 + 3 类非自制）**：含 `stamping`、`injection`、`stamping_overmold`、`molding`、`die_casting`、`casting`、`machining`、`forging`、`extrusion`、`wire_harness`、`electronic_assy`、`blow_molding`、`foam_molding`、`thermoforming` 及 `bop_std` / `assembly` / `welding`。
 - **表面处理费率（18 种，CNY/m²）**：新增 `热镀锌(20.0)`、`镀镍(38.0)`、`阳极氧化(26.0)`、`喷粉(16.0)`、`喷漆(30.0)`、`钝化(10.0)`、`三防漆(24.0)` 等。

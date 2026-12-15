@@ -1,6 +1,6 @@
 # SOP-E2：多层级主分析层锁定（L2主层→穿透L3..Ln）、四问判定树与精简 Cost-FAST 标准
 
-> **适用工作台**：[`VE-V8-实操工作台-v4.1.xlsx`](../VE-V8-实操工作台-v4.1.xlsx)（`P0-输入体检与立项章程`、`P2a-功能定义与四问判定树`、`P2d-精简精准FAST图与路由`）  
+> **适用 Skill**：[`vave-p2-function-fast`](../.agents/skills/vave-p2-function-fast/SKILL.md)（`P0 主分析层锁定`、`P2a 功能定义与四问判定树`、`P2d 精简精准 Cost-FAST 路由`）  
 > **参考依据**：SAVE International *Value Methodology Standard*、VDI 2800（功能动宾抽象准则）  
 > **分专业打分与客观分配详见**：[`SOP-E4-多专业客观打分标准与组件功能成本分配规范.md`](./SOP-E4-多专业客观打分标准与组件功能成本分配规范.md)  
 > **[CONTAMINATION GUARD]**：本规范正文仅规定通用功能建模与 FAST 路由方法；新项目严禁照搬附录中的案例功能名、件号或接口编号。

@@ -1,6 +1,6 @@
 # SOP-I1：第一性原理（First Principles）跨品类降本创新流程
 
-> **适用工作台**：[`VE-V8-实操工作台-v4.1.xlsx`](../VE-V8-实操工作台-v4.1.xlsx) → **`P3-1-创新页-第一性原理`**  
+> **适用 Skill**：[`vave-p3-innovation`](../.agents/skills/vave-p3-innovation/SKILL.md) → **`P3-1 第一性原理创新`**  
 > **参考依据**：SAVE VM Standard（创造阶段）、工程物理第一性原理回归法  
 > **[CONTAMINATION GUARD]**：本规范正文仅提供跨品类物理建模与隐含假设剥离方法；严禁将附录示例中的件号、工艺或几何构型混入新零件分析。
 

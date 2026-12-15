@@ -1,6 +1,6 @@
 # SOP-E4：多专业独立客观打分标准、田中价值诊断与组件功能成本分配规范
 
-> **适用工作台**：[`VE-V8-实操工作台-v4.1.xlsx`](../VE-V8-实操工作台-v4.1.xlsx) → **`P2b-5人跨领域强制评分`** & **`P2c-组件价值诊断矩阵`**  
+> **适用 Skill**：[`vave-p2-function-fast`](../.agents/skills/vave-p2-function-fast/SKILL.md) → **`P2b 5人跨领域强制评分`** & **`P2c 组件价值诊断矩阵`**  
 > **参考依据**：SAVE VM Standard、VDI 2800、田中（Tanaka）最合适区域价值诊断法  
 > **[CONTAMINATION GUARD]**：本规范正文仅定义跨品类客观评分与分摊数学法则；新项目严禁照搬附录示例中的特征比例。
 

@@ -1,7 +1,7 @@
 # SOP-E1：多层级 BOM (L1..Ln) 成本检出、前置必填硬阻断与四段式估算标准
 
-> **适用工作台**：[`VE-V8-实操工作台-v4.1.xlsx`](../VE-V8-实操工作台-v4.1.xlsx)（`01-边界治理与成本字典` / `P0-输入体检与立项章程` / `P1-三级成本检出与占比基线`）  
-> **独立计算工具**：[`VAVE-组件成本标准计算工具-v4.0.xlsx`](../VAVE-组件成本标准计算工具-v4.0.xlsx) & [`cost_calculator_v4.py`](../cost_calculator_v4.py)  
+> **适用 Skill**：[`vave-p0-p1-intake-cost`](../.agents/skills/vave-p0-p1-intake-cost/SKILL.md)（`P0 输入体检` / `P1 四段式成本基线`）  
+> **核心执行引擎**：[`p0_input_validator.py`](../.agents/skills/vave-p0-p1-intake-cost/scripts/p0_input_validator.py) & [`p1_cost_engine.py`](../.agents/skills/vave-p0-p1-intake-cost/scripts/p1_cost_engine.py)  
 > **输入模板**：[`RD_输入模版-v4.0.xlsx`](../RD_输入模版-v4.0.xlsx)  
 > **[CONTAMINATION GUARD]**：本规范正文仅定义跨品类通用规则；文末附录示范仅作格式参考，严禁将任何示范件号、成本或结构假设混入新研究对象。
 
@@ -13,8 +13,8 @@
 |---|---|---|---|
 | `RD_输入模版-v4.0.xlsx` (`RD-BOM输入表`) | 三级必填标识与实时自检 | 校验 `*` / `†` / `‡` 必填与 BOM 拓扑 | 任一必填缺失或字典未命中，立即 `BLOCKED` 阻断下游 |
 | `RD_输入模版-v4.0.xlsx` (`项目上下文与商业约束卡`) | 商业约束与法规前提 | 锁定研究对象、边界层、`Q/L`、回收期上限与硬红线 | 7 项商业前提必齐，总价锚留空自动进入 `COST_L3` |
-| `VE-V8-实操工作台-v4.1.xlsx` (`01-边界治理与成本字典`) | 透明特征因子与防作弊门闩 | 统一四段式参数字典与 `GATE-01~06` | **零静默兜底**：未入字典项禁填默认值，退回补齐 |
-| `VE-V8-实操工作台-v4.1.xlsx` (`P0` / `P1`) | 输入体检 + 四段式成本占比基线 | 锁定主分析层级、模式判定（`COST_L1/L2/L3`）与 `CI` 基线 | `finish_cost` 独立保留，直供 `P2c` `RULE-2` 活公式引用 |
+| `p0_input_validator.py` (`COST_DICT` 跨品类成本字典) | 透明特征因子与防作弊门闩 | 统一四段式参数字典与 `GATE-01~06` | **零静默兜底**：未入字典项禁填默认值，退回补齐 |
+| `p1_cost_engine.py` (`P0` / `P1` 成本基线引擎) | 输入体检 + 四段式成本占比基线 | 锁定主分析层级、模式判定（`COST_L1/L2/L3`）与 `CI` 基线 | `finish_cost` 独立保留，直供 `P2c` `RULE-2` 活公式引用 |
 
 ---
 

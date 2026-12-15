@@ -11,7 +11,7 @@ description: >-
 # VAVE 全链路主控编排器 (`vave-orchestrator`)
 
 ## 核心铁律（不可逾越）
-1. **基准资产只读**：严禁修改 `RD_输入模版-v4.0.xlsx`、`VE-V8-实操工作台-v4.1.xlsx`、`VE-V8-实操工作台-v4.0.xlsx`、`VAVE-组件成本标准计算工具-v4.0.xlsx` 及原始计算核心脚本。
+1. **基准资产只读**：严禁修改 `RD_输入模版-v4.0.xlsx`、`SOPs/*.md` 及受 `.agents/skills/vave-qa-gatekeeper/references/baseline_hashes.json` 锁定的核心基准资产。
 2. **零臆想、独立子代理盲审与全链哈希熔断锁**：任何阶段推进前必须通过 `invoke_subagent` 启动**全新只读隔离上下文的独立质检子代理**执行 [vave-qa-gatekeeper](../vave-qa-gatekeeper/SKILL.md) 签发 `gate_report.json`（含 `verifier_mode: "INDEPENDENT_SUBAGENT"`、`status == "PASS"`、`input_sha256`、`upstream_input_hashes`、`artifact_hashes`、`baseline_lock_status`）与 `qa_blind_review.md`；主控/生产代理严禁在同一会话内自跑质检自签放行。`check_unlock()` 与 `record_gate()` 强制核验熔断状态与 P0..Pk 全链哈希；真人类专家仅在 `GATE-03`（`host_home_post=RD` 或未声明）、目标缺口/熔断超限裁决、Sheet 1 `专家评审意见` 及量产前核价/DV 试验闭环时介入，其余中间质量/数学/机理验签均由独立子代理自动闭环。
 3. **防污染四严禁**：① 严禁读取 `outputs/final/` 下任何历史终版产物；② 严禁跨 `run_id` 读取其他历史 `outputs/audit_trail/` 数据；③ 严禁将 SOP 附录示范案例的件号、工艺假设或结构套入当前零件；④ 保持跨材料/跨工艺/跨结构与 `L1..Ln` 任意深度 BOM 的通用建模。
 4. **产物物理隔离**：过程快照、中间 JSON（含 `P4/final_manifest.json`、`REJECT`、`DROP` 与 `P5` 决策报告）全部存至 `outputs/audit_trail/<run_id>/P0..P5/`；终版直接落盘至 `outputs/final/YYYYMMDD_<零部件名称>_v<X.Y>.(xlsx|md)`（**2-Sheet 严格人审/溯源分离**：Sheet 1 `降本提案汇总（人审页）` 12 列含 `对应组件/子总成名称`/`对应零部件名称`/`专家评审意见`/`备注`，Sheet 2 `全量过程与证据溯源页` 29 列，严禁在人审页泄露过程码或含 `REJECT/DROP`/过程杂件）。
